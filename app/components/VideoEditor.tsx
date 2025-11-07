@@ -32,6 +32,7 @@ export default function VideoEditor() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const timelineRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const yato = null;
 
   const handleFileSelect = (file: File) => {
     if (!file.type.startsWith("video/")) {
@@ -354,7 +355,7 @@ export default function VideoEditor() {
                       key={i}
                       className="bg-purple-600 flex-shrink-0"
                       style={{
-                        width: '1px',
+                        width: "1px",
                         height: `${Math.max(amplitude * 80, 2)}%`,
                       }}
                     />
@@ -452,7 +453,13 @@ export default function VideoEditor() {
               {/* Playhead - clamped between trim edges */}
               <div
                 className="absolute top-0 bottom-0 w-1 bg-purple-600 pointer-events-none z-20"
-                style={{ left: `${(Math.max(trimStart, Math.min(currentTime, trimEnd)) / duration) * 100}%` }}
+                style={{
+                  left: `${
+                    (Math.max(trimStart, Math.min(currentTime, trimEnd)) /
+                      duration) *
+                    100
+                  }%`,
+                }}
               />
             </div>
 
