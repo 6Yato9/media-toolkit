@@ -5,7 +5,8 @@ const nextConfig: NextConfig = {
   images: {
     unoptimized: true,
   },
-  // Disable API routes when building for Electron
+  // Use relative paths for Electron compatibility with file:// protocol
+  assetPrefix: './',
   trailingSlash: true,
 };
 

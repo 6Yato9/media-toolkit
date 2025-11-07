@@ -6,6 +6,111 @@ const os = require('os');
 
 let mainWindow;
 
+// Get binary paths for bundled executables - NEVER uses system binaries
+function getBinaryPath(binaryName) {
+  const isDev = process.env.NODE_ENV === 'development';
+  
+  console.log(`[BINARY] Getting path for ${binaryName} (mode: ${isDev ? 'development' : 'production'})`);
+  
+  // Special handling for ffmpeg - use ffmpeg-static in development
+  if (binaryName === 'ffmpeg' && isDev) {
+    try {
+      const ffmpegStatic = require('ffmpeg-static');
+      console.log(`[BINARY] ✓ Using ffmpeg-static in dev: ${ffmpegStatic}`);
+      return ffmpegStatic;
+    } catch (e) {
+      console.error(`[BINARY] ❌ ffmpeg-static not found in dev: ${e.message}`);
+      throw new Error(`ffmpeg-static package not installed. Run: npm install ffmpeg-static`);
+    }
+  }
+  
+  // For yt-dlp in development, check if it exists in binaries folder first
+  if (binaryName === 'yt-dlp' && isDev) {
+    const platform = process.platform === 'darwin' ? 'mac' : 
+                     process.platform === 'win32' ? 'win' : 'linux';
+    const arch = process.arch;
+    const devBinaryPath = path.join(__dirname, '..', 'binaries', `${platform}-${arch}`, binaryName);
+    
+    if (fs.existsSync(devBinaryPath)) {
+      console.log(`[BINARY] ✓ Using bundled ${binaryName} in dev: ${devBinaryPath}`);
+      try {
+        fs.chmodSync(devBinaryPath, '755');
+      } catch (e) {
+        console.warn(`[BINARY] Could not chmod: ${e.message}`);
+      }
+      return devBinaryPath;
+    } else {
+      console.error(`[BINARY] ❌ ${binaryName} not found at: ${devBinaryPath}`);
+      throw new Error(`${binaryName} not found in binaries folder. Please download it first.`);
+    }
+  }
+  
+  // PRODUCTION MODE - use bundled binaries
+  const platform = process.platform === 'darwin' ? 'mac' : 
+                   process.platform === 'win32' ? 'win' : 'linux';
+  const arch = process.arch; // 'arm64' or 'x64'
+  
+  console.log(`[BINARY] Platform: ${platform}, Arch: ${arch}`);
+  console.log(`[BINARY] Resources path: ${process.resourcesPath}`);
+  console.log(`[BINARY] __dirname: ${__dirname}`);
+  
+  let possiblePaths = [];
+  
+  // For ffmpeg, prioritize ffmpeg-static in production
+  if (binaryName === 'ffmpeg') {
+    possiblePaths = [
+      // ffmpeg-static bundled with correct platform binary
+      path.join(process.resourcesPath, 'ffmpeg-static', process.platform === 'darwin' ? 'ffmpeg' : process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg'),
+      path.join(process.resourcesPath, 'app.asar.unpacked', 'node_modules', 'ffmpeg-static', process.platform === 'darwin' ? 'ffmpeg' : process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg'),
+      // Try to require it (if in asar)
+      ...((() => {
+        try {
+          const ffmpegStaticPath = require('ffmpeg-static');
+          return [ffmpegStaticPath];
+        } catch {
+          return [];
+        }
+      })()),
+      // Fallback to custom binaries (in case ffmpeg-static didn't work)
+      path.join(process.resourcesPath, 'binaries', `${platform}-${arch}`, binaryName),
+      path.join(process.resourcesPath, 'app.asar.unpacked', 'binaries', `${platform}-${arch}`, binaryName),
+    ];
+  } else {
+    // For yt-dlp and other binaries
+    possiblePaths = [
+      // Inside Resources (extraResources) with arch
+      path.join(process.resourcesPath, 'binaries', `${platform}-${arch}`, binaryName),
+      // Inside app.asar.unpacked with arch
+      path.join(process.resourcesPath, 'app.asar.unpacked', 'binaries', `${platform}-${arch}`, binaryName),
+      // Fallback without arch
+      path.join(process.resourcesPath, 'binaries', platform, binaryName),
+      path.join(process.resourcesPath, 'app.asar.unpacked', 'binaries', platform, binaryName),
+    ];
+  }
+  
+  // Try each path and return the first one that exists
+  for (const binaryPath of possiblePaths) {
+    if (fs.existsSync(binaryPath)) {
+      console.log(`[BINARY] ✓ Found ${binaryName} at: ${binaryPath}`);
+      // Make sure it's executable
+      try {
+        fs.chmodSync(binaryPath, '755');
+      } catch (e) {
+        console.warn(`[BINARY] Could not chmod binary: ${e.message}`);
+      }
+      return binaryPath;
+    } else {
+      console.log(`[BINARY] ✗ Not found at: ${binaryPath}`);
+    }
+  }
+  
+  // NEVER fall back to system binaries - throw error instead
+  console.error(`[BINARY] ❌ ${binaryName} not found in any bundled location!`);
+  console.error(`[BINARY] Tried ${possiblePaths.length} locations:`);
+  possiblePaths.forEach((p, i) => console.error(`  ${i + 1}. ${p}`));
+  throw new Error(`Required binary "${binaryName}" not found. The app may not be properly packaged.`);
+}
+
 function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1200,
@@ -56,30 +161,45 @@ ipcMain.handle('download-video', async (event, { url, type, quality, format }) =
   try {
     const timestamp = Date.now();
     const extension = type === 'video' ? 'mp4' : (format || 'mp3');
-    const outputTemplate = path.join(os.tmpdir(), `youtube-${timestamp}.%(ext)s`);
+    // Force the extension instead of using %(ext)s
+    const outputTemplate = path.join(os.tmpdir(), `youtube-${timestamp}.${extension}`);
 
     // Build yt-dlp arguments
     const args = [url, '-o', outputTemplate, '--no-playlist'];
+    
+    // CRITICAL: Tell yt-dlp where to find our bundled ffmpeg for merging video+audio
+    const ffmpegPath = getBinaryPath('ffmpeg');
+    args.push('--ffmpeg-location', ffmpegPath);
+    console.log(`[DOWNLOAD] Using ffmpeg at: ${ffmpegPath}`);
+
+    console.log(`[DOWNLOAD] Type: ${type}, Quality: ${quality}, Format: ${format}`);
 
     if (type === 'video') {
+      // More explicit format selector - ensure we get BOTH video and audio
       const qualityMap = {
-        '1080p': 'bestvideo[height<=1080]+bestaudio/best[height<=1080]',
-        '720p': 'bestvideo[height<=720]+bestaudio/best[height<=720]',
-        '480p': 'bestvideo[height<=480]+bestaudio/best[height<=480]',
-        '360p': 'bestvideo[height<=360]+bestaudio/best[height<=360]',
+        '1080p': 'bestvideo[height<=1080][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=1080]+bestaudio/best[height<=1080]',
+        '720p': 'bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=720]+bestaudio/best[height<=720]',
+        '480p': 'bestvideo[height<=480][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=480]+bestaudio/best[height<=480]',
+        '360p': 'bestvideo[height<=360][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=360]+bestaudio/best[height<=360]',
       };
       
-      args.push('-f', qualityMap[quality || '720p']);
+      const formatString = qualityMap[quality || '720p'];
+      args.push('-f', formatString);
       args.push('--merge-output-format', 'mp4');
+      
+      console.log(`[DOWNLOAD] Format selector: ${formatString}`);
     } else {
       args.push('-x');
       args.push('--audio-format', format || 'mp3');
       args.push('--audio-quality', '0');
+      console.log(`[DOWNLOAD] Audio extraction mode`);
     }
+
+    console.log(`[DOWNLOAD] yt-dlp args:`, args);
 
     // Download using yt-dlp
     await new Promise((resolve, reject) => {
-      const ytdlp = spawn('yt-dlp', args);
+      const ytdlp = spawn(getBinaryPath('yt-dlp'), args);
       
       let errorOutput = '';
       let stdoutOutput = '';
@@ -92,12 +212,16 @@ ipcMain.handle('download-video', async (event, { url, type, quality, format }) =
       
       ytdlp.stderr.on('data', (data) => {
         errorOutput += data.toString();
+        console.log(`[DOWNLOAD] yt-dlp stderr:`, data.toString());
       });
       
       ytdlp.on('close', (code) => {
+        console.log(`[DOWNLOAD] yt-dlp exited with code ${code}`);
         if (code !== 0) {
+          console.error(`[DOWNLOAD] Error output:`, errorOutput);
           reject(new Error(`yt-dlp exited with code ${code}: ${errorOutput}`));
         } else {
+          console.log(`[DOWNLOAD] Download completed successfully`);
           resolve();
         }
       });
@@ -107,18 +231,82 @@ ipcMain.handle('download-video', async (event, { url, type, quality, format }) =
       });
     });
 
-    // Find the downloaded file
-    const tmpDir = os.tmpdir();
-    const files = fs.readdirSync(tmpDir);
-    const downloadedFile = files.find(f => f.startsWith(`youtube-${timestamp}.`));
+    // Find the actual downloaded file (yt-dlp might have used a different extension)
+    const expectedFileName = `youtube-${timestamp}.${extension}`;
+    let actualFilePath = path.join(os.tmpdir(), expectedFileName);
     
-    if (!downloadedFile) {
-      throw new Error('Downloaded file not found');
+    console.log(`[DOWNLOAD] Expected file: ${expectedFileName}`);
+    
+    // If the expected file doesn't exist, search for what was actually downloaded
+    if (!fs.existsSync(actualFilePath)) {
+      console.log(`[DOWNLOAD] Expected file not found, searching for actual file...`);
+      const tmpDir = os.tmpdir();
+      const files = fs.readdirSync(tmpDir);
+      const actualFile = files.find(f => f.startsWith(`youtube-${timestamp}.`));
+      
+      if (actualFile) {
+        actualFilePath = path.join(tmpDir, actualFile);
+        console.log(`[DOWNLOAD] Found file: ${actualFile} (expected ${expectedFileName})`);
+        
+        // If it's not the expected format, we need to convert it
+        if (actualFile !== expectedFileName && type === 'video') {
+          console.log(`[DOWNLOAD] File has wrong extension, converting to mp4...`);
+          const convertedPath = path.join(tmpDir, expectedFileName);
+          
+          // Use ffmpeg to convert/remux to mp4
+          const ffmpegArgs = ['-i', actualFilePath, '-c', 'copy', '-y', convertedPath];
+          console.log(`[DOWNLOAD] ffmpeg conversion args:`, ffmpegArgs);
+          
+          await new Promise((resolve, reject) => {
+            const ffmpeg = spawn(getBinaryPath('ffmpeg'), ffmpegArgs);
+            let ffmpegError = '';
+            
+            ffmpeg.stderr.on('data', (data) => {
+              ffmpegError += data.toString();
+            });
+            
+            ffmpeg.on('close', (code) => {
+              if (code !== 0) {
+                console.error(`[DOWNLOAD] ffmpeg conversion failed: ${ffmpegError}`);
+                // If copy codec fails, try re-encoding
+                console.log(`[DOWNLOAD] Trying with re-encoding...`);
+                const reencodeArgs = ['-i', actualFilePath, '-c:v', 'libx264', '-c:a', 'aac', '-y', convertedPath];
+                const ffmpeg2 = spawn(getBinaryPath('ffmpeg'), reencodeArgs);
+                let reencodeError = '';
+                
+                ffmpeg2.stderr.on('data', (data) => {
+                  reencodeError += data.toString();
+                });
+                
+                ffmpeg2.on('close', (code2) => {
+                  if (code2 !== 0) {
+                    reject(new Error(`ffmpeg re-encoding failed: ${reencodeError}`));
+                  } else {
+                    // Clean up original file
+                    fs.unlinkSync(actualFilePath);
+                    resolve();
+                  }
+                });
+              } else {
+                // Clean up original file
+                fs.unlinkSync(actualFilePath);
+                resolve();
+              }
+            });
+          });
+          
+          actualFilePath = convertedPath;
+        }
+      } else {
+        throw new Error(`Downloaded file not found. Expected: ${expectedFileName}`);
+      }
     }
     
-    const outputPath = path.join(tmpDir, downloadedFile);
+    const fileStats = fs.statSync(actualFilePath);
+    console.log(`[DOWNLOAD] Final file: ${path.basename(actualFilePath)}`);
+    console.log(`[DOWNLOAD] File size: ${fileStats.size} bytes`);
     
-    return { success: true, filePath: outputPath, fileName: downloadedFile };
+    return { success: true, filePath: actualFilePath, fileName: path.basename(actualFilePath) };
   } catch (error) {
     console.error('Download error:', error);
     return { success: false, error: error.message };
@@ -245,7 +433,7 @@ ipcMain.handle('edit-video', async (event, { fileBuffer, fileName, cuts, trimSta
     ffmpegArgs.push('-c:v', 'libx264', '-c:a', 'aac', savePath);
 
     await new Promise((resolve, reject) => {
-      const ffmpeg = spawn('ffmpeg', ffmpegArgs);
+      const ffmpeg = spawn(getBinaryPath('ffmpeg'), ffmpegArgs);
       
       let errorOutput = '';
       
@@ -375,7 +563,7 @@ ipcMain.handle('edit-audio', async (event, { fileBuffer, fileName, cuts, trimSta
     ffmpegArgs.push(savePath);
 
     await new Promise((resolve, reject) => {
-      const ffmpeg = spawn('ffmpeg', ffmpegArgs);
+      const ffmpeg = spawn(getBinaryPath('ffmpeg'), ffmpegArgs);
       
       let errorOutput = '';
       
@@ -446,7 +634,7 @@ ipcMain.handle('convert-file', async (event, { fileBuffer, fileName, targetForma
     const ffmpegArgs = ['-i', tempInputPath, savePath];
 
     await new Promise((resolve, reject) => {
-      const ffmpeg = spawn('ffmpeg', ffmpegArgs);
+      const ffmpeg = spawn(getBinaryPath('ffmpeg'), ffmpegArgs);
       
       let errorOutput = '';
       

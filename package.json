@@ -14,11 +14,14 @@
     "electron:dev": "concurrently \"npm run dev\" \"wait-on http://localhost:3000 && npm run electron\"",
     "electron:build": "next build && electron-builder",
     "electron:build:mac": "next build && electron-builder --mac",
-    "electron:build:mas": "next build && electron-builder --mac mas"
+    "electron:build:win": "next build && electron-builder --win",
+    "electron:build:linux": "next build && electron-builder --linux",
+    "electron:build:all": "next build && electron-builder --mac --win --linux"
   },
   "dependencies": {
     "@ffmpeg/ffmpeg": "^0.12.15",
     "@ffmpeg/util": "^0.12.2",
+    "ffmpeg-static": "^5.2.0",
     "lucide-react": "^0.552.0",
     "next": "16.0.1",
     "react": "19.2.0",
@@ -48,39 +51,85 @@
       "category": "public.app-category.utilities",
       "target": [
         {
-          "target": "default",
+          "target": "dmg",
           "arch": [
-            "universal"
-          ]
-        },
-        {
-          "target": "mas",
-          "arch": [
-            "universal"
+            "arm64",
+            "x64"
           ]
         }
       ],
-      "icon": "electron-builder-resources/icon.icns",
-      "hardenedRuntime": true,
-      "gatekeeperAssess": false,
-      "entitlements": "electron-builder-resources/entitlements.mac.plist",
-      "entitlementsInherit": "electron-builder-resources/entitlements.mac.plist"
+      "icon": "electron-builder-resources/icon.icns"
     },
-    "mas": {
-      "entitlements": "electron-builder-resources/entitlements.mas.plist",
-      "entitlementsInherit": "electron-builder-resources/entitlements.mas.inherit.plist",
-      "hardenedRuntime": false,
-      "provisioningProfile": "electron-builder-resources/embedded.provisionprofile"
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "electron-builder-resources/icon.ico"
+    },
+    "linux": {
+      "target": [
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "deb",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "electron-builder-resources/icon.png",
+      "category": "Utility"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
     },
     "files": [
       "out/**/*",
       "Electron/**/*",
-      "package.json"
+      "package.json",
+      "node_modules/ffmpeg-static/**/*"
+    ],
+    "extraResources": [
+      {
+        "from": "binaries",
+        "to": "binaries",
+        "filter": [
+          "**/*"
+        ]
+      },
+      {
+        "from": "node_modules/ffmpeg-static",
+        "to": "ffmpeg-static",
+        "filter": [
+          "**/*"
+        ]
+      }
+    ],
+    "asarUnpack": [
+      "binaries/**/*",
+      "node_modules/ffmpeg-static/**/*"
     ],
     "directories": {
       "buildResources": "electron-builder-resources",
       "output": "dist"
-    },
-    "afterSign": "scripts/notarize.js"
+    }
   }
 }
