@@ -1,7 +1,7 @@
-'use client';
+"use client";
 
-import { useState, useRef, useEffect } from 'react';
-import { Upload, Scissors, Save, Trash2 } from 'lucide-react';
+import { useState, useRef, useEffect } from "react";
+import { Upload, Scissors, Save, Trash2 } from "lucide-react";
 
 interface CutRange {
   id: string;
@@ -11,7 +11,7 @@ interface CutRange {
 
 export default function AudioEditor() {
   const [audioFile, setAudioFile] = useState<File | null>(null);
-  const [audioUrl, setAudioUrl] = useState<string>('');
+  const [audioUrl, setAudioUrl] = useState<string>("");
   const [duration, setDuration] = useState(0);
   const [currentTime, setCurrentTime] = useState(0);
   const [cutRanges, setCutRanges] = useState<CutRange[]>([]);
@@ -19,15 +19,22 @@ export default function AudioEditor() {
   const [trimStart, setTrimStart] = useState(0);
   const [trimEnd, setTrimEnd] = useState(0);
   const [loading, setLoading] = useState(false);
-  const [draggingEdge, setDraggingEdge] = useState<'start' | 'end' | null>(null);
-  const [draggingCut, setDraggingCut] = useState<{ id: string; edge: 'start' | 'end' } | null>(null);
+  const [draggingEdge, setDraggingEdge] = useState<"start" | "end" | null>(
+    null
+  );
+  const [draggingCut, setDraggingCut] = useState<{
+    id: string;
+    edge: "start" | "end";
+  } | null>(null);
+  const [waveformData, setWaveformData] = useState<number[]>([]);
+  const [timelineWidth, setTimelineWidth] = useState(0);
   const audioRef = useRef<HTMLAudioElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const timelineRef = useRef<HTMLDivElement>(null);
 
   const handleFileSelect = (file: File) => {
-    if (!file.type.startsWith('audio/')) {
-      alert('Please select an audio file');
+    if (!file.type.startsWith("audio/")) {
+      alert("Please select an audio file");
       return;
     }
 
@@ -46,11 +53,44 @@ export default function AudioEditor() {
     if (file) handleFileSelect(file);
   };
 
-  const handleLoadedMetadata = () => {
+  const handleLoadedMetadata = async () => {
     if (audioRef.current) {
       const dur = audioRef.current.duration;
       setDuration(dur);
       setTrimEnd(dur);
+
+      // Get timeline width
+      const width = timelineRef.current?.offsetWidth || 1000;
+      setTimelineWidth(width);
+
+      // Generate waveform data
+      try {
+        const audioContext = new (window.AudioContext ||
+          (window as any).webkitAudioContext)();
+        const response = await fetch(audioUrl);
+        const arrayBuffer = await response.arrayBuffer();
+        const audioBuffer = await audioContext.decodeAudioData(arrayBuffer);
+
+        const rawData = audioBuffer.getChannelData(0);
+        const samples = width; // One bar per pixel
+        const blockSize = Math.floor(rawData.length / samples);
+        const filteredData = [];
+
+        for (let i = 0; i < samples; i++) {
+          let blockStart = blockSize * i;
+          let sum = 0;
+          for (let j = 0; j < blockSize; j++) {
+            sum += Math.abs(rawData[blockStart + j]);
+          }
+          filteredData.push(sum / blockSize);
+        }
+
+        const maxValue = Math.max(...filteredData);
+        const normalized = filteredData.map((n) => n / maxValue);
+        setWaveformData(normalized);
+      } catch (error) {
+        console.error("Error generating waveform:", error);
+      }
     }
   };
 
@@ -75,7 +115,7 @@ export default function AudioEditor() {
   };
 
   const removeCutRange = (id: string) => {
-    setCutRanges(cutRanges.filter(range => range.id !== id));
+    setCutRanges(cutRanges.filter((range) => range.id !== id));
   };
 
   const handleTimelineClick = (e: React.MouseEvent<HTMLDivElement>) => {
@@ -96,27 +136,35 @@ export default function AudioEditor() {
     const percentage = x / rect.width;
     const time = percentage * duration;
 
-    if (draggingEdge === 'start') {
+    if (draggingEdge === "start") {
       setTrimStart(Math.min(time, trimEnd - 0.1));
-    } else if (draggingEdge === 'end') {
+    } else if (draggingEdge === "end") {
       setTrimEnd(Math.max(time, trimStart + 0.1));
     } else if (draggingCut) {
-      setCutRanges(cutRanges.map(range => {
-        if (range.id === draggingCut.id) {
-          if (draggingCut.edge === 'start') {
-            return {
-              ...range,
-              startTime: Math.max(trimStart, Math.min(time, range.endTime - 0.1)),
-            };
-          } else {
-            return {
-              ...range,
-              endTime: Math.max(range.startTime + 0.1, Math.min(time, trimEnd)),
-            };
+      setCutRanges(
+        cutRanges.map((range) => {
+          if (range.id === draggingCut.id) {
+            if (draggingCut.edge === "start") {
+              return {
+                ...range,
+                startTime: Math.max(
+                  trimStart,
+                  Math.min(time, range.endTime - 0.1)
+                ),
+              };
+            } else {
+              return {
+                ...range,
+                endTime: Math.max(
+                  range.startTime + 0.1,
+                  Math.min(time, trimEnd)
+                ),
+              };
+            }
           }
-        }
-        return range;
-      }));
+          return range;
+        })
+      );
     }
   };
 
@@ -124,20 +172,20 @@ export default function AudioEditor() {
     setDraggingEdge(null);
     setDraggingCut(null);
   };
-  
+
   useEffect(() => {
-    window.addEventListener('mousemove', handleMouseMove);
-    window.addEventListener('mouseup', handleMouseUp);
+    window.addEventListener("mousemove", handleMouseMove);
+    window.addEventListener("mouseup", handleMouseUp);
     return () => {
-      window.removeEventListener('mousemove', handleMouseMove);
-      window.removeEventListener('mouseup', handleMouseUp);
+      window.removeEventListener("mousemove", handleMouseMove);
+      window.removeEventListener("mouseup", handleMouseUp);
     };
   });
 
   const formatTime = (seconds: number) => {
     const mins = Math.floor(seconds / 60);
     const secs = Math.floor(seconds % 60);
-    return `${mins}:${secs.toString().padStart(2, '0')}`;
+    return `${mins}:${secs.toString().padStart(2, "0")}`;
   };
 
   const handleSave = async () => {
@@ -148,8 +196,10 @@ export default function AudioEditor() {
         // Read the file as ArrayBuffer
         const arrayBuffer = await audioFile.arrayBuffer();
         const buffer = Array.from(new Uint8Array(arrayBuffer));
-        
-        const cutTimes = cutRanges.flatMap(range => [range.startTime, range.endTime]).sort((a, b) => a - b);
+
+        const cutTimes = cutRanges
+          .flatMap((range) => [range.startTime, range.endTime])
+          .sort((a, b) => a - b);
         const result = await window.electron.editAudio({
           fileBuffer: buffer,
           fileName: audioFile.name,
@@ -158,14 +208,14 @@ export default function AudioEditor() {
           trimEnd,
         });
         if (result.success && result.outputPath) {
-          alert('Audio saved successfully!');
+          alert("Audio saved successfully!");
         } else {
-          alert('Error: ' + (result.error || 'Failed to save audio'));
+          alert("Error: " + (result.error || "Failed to save audio"));
         }
       }
     } catch (error) {
-      console.error('Save error:', error);
-      alert('Failed to save audio');
+      console.error("Save error:", error);
+      alert("Failed to save audio");
     } finally {
       setLoading(false);
     }
@@ -189,43 +239,90 @@ export default function AudioEditor() {
             ref={fileInputRef}
             type="file"
             accept="audio/*"
-            onChange={(e) => e.target.files?.[0] && handleFileSelect(e.target.files[0])}
+            onChange={(e) =>
+              e.target.files?.[0] && handleFileSelect(e.target.files[0])
+            }
             className="hidden"
           />
         </div>
       ) : (
         <div className="space-y-6">
-          {/* Audio Player */}
-          <div className="bg-gradient-to-r from-purple-500 to-pink-500 rounded-lg p-8">
-            <audio
-              ref={audioRef}
-              src={audioUrl}
-              controls
-              onLoadedMetadata={handleLoadedMetadata}
-              onTimeUpdate={handleTimeUpdate}
-              className="w-full"
-            />
-            <div className="mt-4 text-white text-center">
-              <p className="font-semibold">{audioFile.name}</p>
-            </div>
-          </div>
+          <audio
+            ref={audioRef}
+            src={audioUrl}
+            onLoadedMetadata={handleLoadedMetadata}
+            onTimeUpdate={handleTimeUpdate}
+            className="hidden"
+          />
 
-          {/* Timeline */}
           <div className="bg-white p-6 rounded-lg shadow-lg">
-            <h3 className="text-lg font-semibold text-gray-800 mb-4">Timeline</h3>
-            
-            <div className="flex justify-between text-sm text-gray-600 mb-2">
-              <span>{formatTime(currentTime)}</span>
-              <span>{formatTime(duration)}</span>
+            <div className="flex items-center justify-between mb-4">
+              <div className="flex items-center gap-4">
+                <button
+                  onClick={() => {
+                    if (audioRef.current) {
+                      if (audioRef.current.paused) {
+                        audioRef.current.play();
+                      } else {
+                        audioRef.current.pause();
+                      }
+                    }
+                  }}
+                  className="w-12 h-12 bg-purple-600 hover:bg-purple-700 text-white rounded-full flex items-center justify-center transition shadow-lg"
+                >
+                  {audioRef.current?.paused !== false ? (
+                    <svg
+                      xmlns="http://www.w3.org/2000/svg"
+                      viewBox="0 0 24 24"
+                      fill="currentColor"
+                      className="w-6 h-6"
+                    >
+                      <path d="M8 5v14l11-7z" />
+                    </svg>
+                  ) : (
+                    <svg
+                      xmlns="http://www.w3.org/2000/svg"
+                      viewBox="0 0 24 24"
+                      fill="currentColor"
+                      className="w-6 h-6"
+                    >
+                      <path d="M6 4h4v16H6V4zm8 0h4v16h-4V4z" />
+                    </svg>
+                  )}
+                </button>
+                <div>
+                  <div className="text-sm font-medium text-gray-900">
+                    {audioFile.name}
+                  </div>
+                  <div className="text-xs text-gray-600">
+                    {formatTime(currentTime)} / {formatTime(duration)}
+                  </div>
+                </div>
+              </div>
             </div>
 
             <div
               ref={timelineRef}
               onClick={handleTimelineClick}
-              className="relative h-20 bg-gray-200 rounded-lg cursor-pointer overflow-visible"
+              className="relative h-20 bg-white border-2 border-gray-200 rounded-lg cursor-pointer overflow-hidden"
             >
+              {waveformData.length > 0 && (
+                <div className="absolute inset-0 flex items-center pointer-events-none">
+                  {waveformData.map((amplitude, i) => (
+                    <div
+                      key={i}
+                      className="bg-purple-600 flex-shrink-0"
+                      style={{
+                        width: '1px',
+                        height: `${Math.max(amplitude * 80, 2)}%`,
+                      }}
+                    />
+                  ))}
+                </div>
+              )}
+
               <div
-                className="absolute top-0 bottom-0 bg-purple-200 opacity-30 pointer-events-none"
+                className="absolute top-0 bottom-0 bg-purple-300 opacity-20 pointer-events-none"
                 style={{
                   left: `${(trimStart / duration) * 100}%`,
                   right: `${((duration - trimEnd) / duration) * 100}%`,
@@ -237,7 +334,7 @@ export default function AudioEditor() {
                 style={{ left: `${(trimStart / duration) * 100}%` }}
                 onMouseDown={(e) => {
                   e.stopPropagation();
-                  setDraggingEdge('start');
+                  setDraggingEdge("start");
                 }}
               />
 
@@ -246,7 +343,7 @@ export default function AudioEditor() {
                 style={{ left: `calc(${(trimEnd / duration) * 100}% - 12px)` }}
                 onMouseDown={(e) => {
                   e.stopPropagation();
-                  setDraggingEdge('end');
+                  setDraggingEdge("end");
                 }}
               />
 
@@ -256,7 +353,9 @@ export default function AudioEditor() {
                     className="absolute top-0 bottom-0 bg-red-500 opacity-40 pointer-events-none"
                     style={{
                       left: `${(range.startTime / duration) * 100}%`,
-                      width: `${((range.endTime - range.startTime) / duration) * 100}%`,
+                      width: `${
+                        ((range.endTime - range.startTime) / duration) * 100
+                      }%`,
                     }}
                   />
                   <div
@@ -264,15 +363,17 @@ export default function AudioEditor() {
                     style={{ left: `${(range.startTime / duration) * 100}%` }}
                     onMouseDown={(e) => {
                       e.stopPropagation();
-                      setDraggingCut({ id: range.id, edge: 'start' });
+                      setDraggingCut({ id: range.id, edge: "start" });
                     }}
                   />
                   <div
                     className="absolute top-0 bottom-0 w-3 bg-red-600 hover:bg-red-700 cursor-ew-resize z-10 rounded-r"
-                    style={{ left: `calc(${(range.endTime / duration) * 100}% - 12px)` }}
+                    style={{
+                      left: `calc(${(range.endTime / duration) * 100}% - 12px)`,
+                    }}
                     onMouseDown={(e) => {
                       e.stopPropagation();
-                      setDraggingCut({ id: range.id, edge: 'end' });
+                      setDraggingCut({ id: range.id, edge: "end" });
                     }}
                   />
                 </div>
@@ -282,8 +383,12 @@ export default function AudioEditor() {
                 <div
                   className="absolute top-0 bottom-0 bg-red-500 opacity-50 pointer-events-none"
                   style={{
-                    left: `${(Math.min(cutStartTime, currentTime) / duration) * 100}%`,
-                    width: `${(Math.abs(currentTime - cutStartTime) / duration) * 100}%`,
+                    left: `${
+                      (Math.min(cutStartTime, currentTime) / duration) * 100
+                    }%`,
+                    width: `${
+                      (Math.abs(currentTime - cutStartTime) / duration) * 100
+                    }%`,
                   }}
                 />
               )}
@@ -295,7 +400,10 @@ export default function AudioEditor() {
             </div>
 
             <div className="mt-2 text-xs text-gray-500">
-              <p>💡 Drag the purple edges to trim • Drag the red edges to adjust cuts</p>
+              <p>
+                💡 Drag the purple edges to trim • Drag the red edges to adjust
+                cuts
+              </p>
             </div>
           </div>
 
@@ -311,9 +419,11 @@ export default function AudioEditor() {
                     className="flex items-center justify-between bg-red-50 p-3 rounded-lg border border-red-200"
                   >
                     <span className="text-gray-700">
-                      {formatTime(range.startTime)} → {formatTime(range.endTime)}
+                      {formatTime(range.startTime)} →{" "}
+                      {formatTime(range.endTime)}
                       <span className="text-xs text-gray-500 ml-2">
-                        ({formatTime(range.endTime - range.startTime)} will be removed)
+                        ({formatTime(range.endTime - range.startTime)} will be
+                        removed)
                       </span>
                     </span>
                     <button
@@ -333,15 +443,14 @@ export default function AudioEditor() {
               onClick={handleCutButton}
               className={`flex-1 font-semibold py-3 rounded-lg flex items-center justify-center gap-2 transition ${
                 cutStartTime === null
-                  ? 'bg-red-500 hover:bg-red-600 text-white'
-                  : 'bg-orange-500 hover:bg-orange-600 text-white animate-pulse'
+                  ? "bg-red-500 hover:bg-red-600 text-white"
+                  : "bg-orange-500 hover:bg-orange-600 text-white animate-pulse"
               }`}
             >
               <Scissors size={20} />
-              {cutStartTime === null 
+              {cutStartTime === null
                 ? `Start Cut at ${formatTime(currentTime)}`
-                : `End Cut at ${formatTime(currentTime)}`
-              }
+                : `End Cut at ${formatTime(currentTime)}`}
             </button>
             <button
               onClick={handleSave}
@@ -349,12 +458,12 @@ export default function AudioEditor() {
               className="flex-1 bg-purple-600 hover:bg-purple-700 disabled:bg-gray-400 text-white font-semibold py-3 rounded-lg flex items-center justify-center gap-2 transition"
             >
               <Save size={20} />
-              {loading ? 'Processing...' : 'Save Audio'}
+              {loading ? "Processing..." : "Save Audio"}
             </button>
             <button
               onClick={() => {
                 setAudioFile(null);
-                setAudioUrl('');
+                setAudioUrl("");
                 setCutRanges([]);
                 setCutStartTime(null);
               }}
