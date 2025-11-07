@@ -3,9 +3,10 @@
 import { useState, useRef } from 'react';
 import { Upload, Scissors, Save, Trash2 } from 'lucide-react';
 
-interface Cut {
+interface CutRange {
   id: string;
-  time: number;
+  startTime: number;
+  endTime: number;
 }
 
 export default function AudioEditor() {
@@ -13,12 +14,16 @@ export default function AudioEditor() {
   const [audioUrl, setAudioUrl] = useState<string>('');
   const [duration, setDuration] = useState(0);
   const [currentTime, setCurrentTime] = useState(0);
-  const [cuts, setCuts] = useState<Cut[]>([]);
+  const [cutRanges, setCutRanges] = useState<CutRange[]>([]);
+  const [cutStartTime, setCutStartTime] = useState<number | null>(null);
   const [trimStart, setTrimStart] = useState(0);
   const [trimEnd, setTrimEnd] = useState(0);
   const [loading, setLoading] = useState(false);
+  const [draggingEdge, setDraggingEdge] = useState<'start' | 'end' | null>(null);
+  const [draggingCutId, setDraggingCutId] = useState<string | null>(null);
   const audioRef = useRef<HTMLAudioElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const timelineRef = useRef<HTMLDivElement>(null);
 
   const handleFileSelect = (file: File) => {
     if (!file.type.startsWith('audio/')) {
@@ -29,7 +34,8 @@ export default function AudioEditor() {
     setAudioFile(file);
     const url = URL.createObjectURL(file);
     setAudioUrl(url);
-    setCuts([]);
+    setCutRanges([]);
+    setCutStartTime(null);
     setTrimStart(0);
     setTrimEnd(0);
   };
@@ -54,27 +60,64 @@ export default function AudioEditor() {
     }
   };
 
-  const addCut = () => {
-    const newCut: Cut = {
-      id: Date.now().toString(),
-      time: currentTime,
-    };
-    setCuts([...cuts, newCut].sort((a, b) => a.time - b.time));
+  const handleCutButton = () => {
+    if (cutStartTime === null) {
+      setCutStartTime(currentTime);
+    } else {
+      const newRange: CutRange = {
+        id: Date.now().toString(),
+        startTime: Math.min(cutStartTime, currentTime),
+        endTime: Math.max(cutStartTime, currentTime),
+      };
+      setCutRanges([...cutRanges, newRange]);
+      setCutStartTime(null);
+    }
   };
 
-  const removeCut = (id: string) => {
-    setCuts(cuts.filter(cut => cut.id !== id));
+  const removeCutRange = (id: string) => {
+    setCutRanges(cutRanges.filter(range => range.id !== id));
   };
 
   const handleTimelineClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (draggingEdge || draggingCutId) return;
     const rect = e.currentTarget.getBoundingClientRect();
     const x = e.clientX - rect.left;
     const percentage = x / rect.width;
     const time = percentage * duration;
-    
     if (audioRef.current) {
       audioRef.current.currentTime = time;
     }
+  };
+
+  const handleMouseMove = (e: MouseEvent) => {
+    if (!timelineRef.current || duration === 0) return;
+    const rect = timelineRef.current.getBoundingClientRect();
+    const x = Math.max(0, Math.min(e.clientX - rect.left, rect.width));
+    const percentage = x / rect.width;
+    const time = percentage * duration;
+
+    if (draggingEdge === 'start') {
+      setTrimStart(Math.min(time, trimEnd - 0.1));
+    } else if (draggingEdge === 'end') {
+      setTrimEnd(Math.max(time, trimStart + 0.1));
+    } else if (draggingCutId) {
+      setCutRanges(cutRanges.map(range => {
+        if (range.id === draggingCutId) {
+          const duration = range.endTime - range.startTime;
+          return {
+            ...range,
+            startTime: Math.max(trimStart, Math.min(time, trimEnd - duration)),
+            endTime: Math.max(trimStart + duration, Math.min(time + duration, trimEnd)),
+          };
+        }
+        return range;
+      }));
+    }
+  };
+
+  const handleMouseUp = () => {
+    setDraggingEdge(null);
+    setDraggingCutId(null);
   };
 
   const formatTime = (seconds: number) => {
@@ -85,18 +128,17 @@ export default function AudioEditor() {
 
   const handleSave = async () => {
     if (!audioFile) return;
-    
     setLoading(true);
     try {
       if (window.electron) {
+        const cutTimes = cutRanges.flatMap(range => [range.startTime, range.endTime]).sort((a, b) => a - b);
         const result = await window.electron.editAudio({
           filePath: audioUrl,
           fileName: audioFile.name,
-          cuts: cuts.map(c => c.time),
+          cuts: cutTimes,
           trimStart,
           trimEnd,
         });
-
         if (result.success && result.outputPath) {
           alert('Audio saved successfully!');
         } else {
@@ -110,6 +152,11 @@ export default function AudioEditor() {
       setLoading(false);
     }
   };
+
+  if (typeof window !== 'undefined') {
+    window.addEventListener('mousemove', handleMouseMove as any);
+    window.addEventListener('mouseup', handleMouseUp);
+  }
 
   return (
     <div className="max-w-4xl w-full mx-auto">
@@ -160,11 +207,12 @@ export default function AudioEditor() {
             </div>
 
             <div
+              ref={timelineRef}
               onClick={handleTimelineClick}
-              className="relative h-20 bg-gray-200 rounded-lg cursor-pointer overflow-hidden"
+              className="relative h-20 bg-gray-200 rounded-lg cursor-pointer overflow-visible"
             >
               <div
-                className="absolute top-0 bottom-0 bg-purple-200 opacity-50"
+                className="absolute top-0 bottom-0 bg-purple-200 opacity-30 pointer-events-none"
                 style={{
                   left: `${(trimStart / duration) * 100}%`,
                   right: `${((duration - trimEnd) / duration) * 100}%`,
@@ -172,65 +220,78 @@ export default function AudioEditor() {
               />
 
               <div
-                className="absolute top-0 bottom-0 w-1 bg-purple-600"
-                style={{ left: `${(currentTime / duration) * 100}%` }}
+                className="absolute top-0 bottom-0 w-3 bg-purple-500 hover:bg-purple-600 cursor-ew-resize z-10 rounded-l-lg"
+                style={{ left: `${(trimStart / duration) * 100}%` }}
+                onMouseDown={(e) => {
+                  e.stopPropagation();
+                  setDraggingEdge('start');
+                }}
               />
 
-              {cuts.map((cut) => (
+              <div
+                className="absolute top-0 bottom-0 w-3 bg-purple-500 hover:bg-purple-600 cursor-ew-resize z-10 rounded-r-lg"
+                style={{ left: `calc(${(trimEnd / duration) * 100}% - 12px)` }}
+                onMouseDown={(e) => {
+                  e.stopPropagation();
+                  setDraggingEdge('end');
+                }}
+              />
+
+              {cutRanges.map((range) => (
                 <div
-                  key={cut.id}
-                  className="absolute top-0 bottom-0 w-0.5 bg-red-500"
-                  style={{ left: `${(cut.time / duration) * 100}%` }}
+                  key={range.id}
+                  className="absolute top-0 bottom-0 bg-red-500 opacity-40 cursor-move"
+                  style={{
+                    left: `${(range.startTime / duration) * 100}%`,
+                    width: `${((range.endTime - range.startTime) / duration) * 100}%`,
+                  }}
+                  onMouseDown={(e) => {
+                    e.stopPropagation();
+                    setDraggingCutId(range.id);
+                  }}
                 />
               ))}
+
+              {cutStartTime !== null && (
+                <div
+                  className="absolute top-0 bottom-0 bg-red-500 opacity-50 pointer-events-none"
+                  style={{
+                    left: `${(Math.min(cutStartTime, currentTime) / duration) * 100}%`,
+                    width: `${(Math.abs(currentTime - cutStartTime) / duration) * 100}%`,
+                  }}
+                />
+              )}
+
+              <div
+                className="absolute top-0 bottom-0 w-1 bg-purple-600 pointer-events-none z-20"
+                style={{ left: `${(currentTime / duration) * 100}%` }}
+              />
             </div>
 
-            <div className="grid grid-cols-2 gap-4 mt-4">
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  Trim Start: {formatTime(trimStart)}
-                </label>
-                <input
-                  type="range"
-                  min="0"
-                  max={duration}
-                  step="0.1"
-                  value={trimStart}
-                  onChange={(e) => setTrimStart(parseFloat(e.target.value))}
-                  className="w-full"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  Trim End: {formatTime(trimEnd)}
-                </label>
-                <input
-                  type="range"
-                  min="0"
-                  max={duration}
-                  step="0.1"
-                  value={trimEnd}
-                  onChange={(e) => setTrimEnd(parseFloat(e.target.value))}
-                  className="w-full"
-                />
-              </div>
+            <div className="mt-2 text-xs text-gray-500">
+              <p>💡 Drag the purple edges to trim • Drag red sections to move cuts</p>
             </div>
           </div>
 
-          {cuts.length > 0 && (
+          {cutRanges.length > 0 && (
             <div className="bg-white p-6 rounded-lg shadow-lg">
               <h3 className="text-lg font-semibold text-gray-800 mb-4">
-                Cuts ({cuts.length})
+                Cut Sections ({cutRanges.length})
               </h3>
               <div className="space-y-2">
-                {cuts.map((cut) => (
+                {cutRanges.map((range) => (
                   <div
-                    key={cut.id}
-                    className="flex items-center justify-between bg-gray-50 p-3 rounded-lg"
+                    key={range.id}
+                    className="flex items-center justify-between bg-red-50 p-3 rounded-lg border border-red-200"
                   >
-                    <span className="text-gray-700">Cut at {formatTime(cut.time)}</span>
+                    <span className="text-gray-700">
+                      {formatTime(range.startTime)} → {formatTime(range.endTime)}
+                      <span className="text-xs text-gray-500 ml-2">
+                        ({formatTime(range.endTime - range.startTime)} will be removed)
+                      </span>
+                    </span>
                     <button
-                      onClick={() => removeCut(cut.id)}
+                      onClick={() => removeCutRange(range.id)}
                       className="text-red-500 hover:text-red-700 transition"
                     >
                       <Trash2 size={18} />
@@ -243,11 +304,18 @@ export default function AudioEditor() {
 
           <div className="flex gap-4">
             <button
-              onClick={addCut}
-              className="flex-1 bg-red-500 hover:bg-red-600 text-white font-semibold py-3 rounded-lg flex items-center justify-center gap-2 transition"
+              onClick={handleCutButton}
+              className={`flex-1 font-semibold py-3 rounded-lg flex items-center justify-center gap-2 transition ${
+                cutStartTime === null
+                  ? 'bg-red-500 hover:bg-red-600 text-white'
+                  : 'bg-orange-500 hover:bg-orange-600 text-white animate-pulse'
+              }`}
             >
               <Scissors size={20} />
-              Add Cut at {formatTime(currentTime)}
+              {cutStartTime === null 
+                ? `Start Cut at ${formatTime(currentTime)}`
+                : `End Cut at ${formatTime(currentTime)}`
+              }
             </button>
             <button
               onClick={handleSave}
@@ -261,7 +329,8 @@ export default function AudioEditor() {
               onClick={() => {
                 setAudioFile(null);
                 setAudioUrl('');
-                setCuts([]);
+                setCutRanges([]);
+                setCutStartTime(null);
               }}
               className="bg-gray-500 hover:bg-gray-600 text-white font-semibold py-3 px-6 rounded-lg transition"
             >

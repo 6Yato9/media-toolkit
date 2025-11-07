@@ -3,8 +3,10 @@
 import { useState, useRef } from 'react';
 import { Upload, RefreshCw, Download } from 'lucide-react';
 
-const VIDEO_FORMATS = ['mp4', 'avi', 'mov', 'mkv', 'webm', 'flv', 'wmv'];
-const AUDIO_FORMATS = ['mp3', 'wav', 'aac', 'm4a', 'flac', 'ogg', 'wma'];
+const VIDEO_FORMATS = ['mp4', 'avi', 'mov', 'mkv', 'webm', 'flv', 'wmv', 'mpeg', 'mpg', '3gp'];
+const AUDIO_FORMATS = ['mp3', 'wav', 'aac', 'm4a', 'flac', 'ogg', 'wma', 'opus'];
+const IMAGE_FORMATS = ['jpg', 'png', 'gif', 'webp', 'bmp', 'tiff', 'svg', 'ico', 'pdf'];
+const DOCUMENT_FORMATS = ['pdf'];
 
 export default function FileConverter() {
   const [file, setFile] = useState<File | null>(null);
@@ -22,6 +24,8 @@ export default function FileConverter() {
       setTargetFormat('mp4');
     } else if (selectedFile.type.startsWith('audio/')) {
       setTargetFormat('mp3');
+    } else if (selectedFile.type.startsWith('image/')) {
+      setTargetFormat('png');
     }
   };
 
@@ -38,8 +42,10 @@ export default function FileConverter() {
       return VIDEO_FORMATS;
     } else if (file.type.startsWith('audio/')) {
       return AUDIO_FORMATS;
+    } else if (file.type.startsWith('image/')) {
+      return IMAGE_FORMATS;
     }
-    return [...VIDEO_FORMATS, ...AUDIO_FORMATS];
+    return [...VIDEO_FORMATS, ...AUDIO_FORMATS, ...IMAGE_FORMATS];
   };
 
   const handleConvert = async () => {
@@ -77,6 +83,7 @@ export default function FileConverter() {
     
     if (file.type.startsWith('video/')) return '🎬';
     if (file.type.startsWith('audio/')) return '🎵';
+    if (file.type.startsWith('image/')) return '🖼️';
     return '📄';
   };
 
@@ -94,12 +101,12 @@ export default function FileConverter() {
             Drop your file here
           </h3>
           <p className="text-gray-500 mb-4">
-            Supports video and audio files
+            Supports video, audio, and image files
           </p>
           <input
             ref={fileInputRef}
             type="file"
-            accept="video/*,audio/*"
+            accept="video/*,audio/*,image/*"
             onChange={(e) => e.target.files?.[0] && handleFileSelect(e.target.files[0])}
             className="hidden"
           />
@@ -129,12 +136,12 @@ export default function FileConverter() {
             <h3 className="text-lg font-semibold text-gray-800 mb-4">
               Convert to:
             </h3>
-            <div className="grid grid-cols-4 gap-2">
+            <div className="flex flex-wrap gap-2">
               {getAvailableFormats().map((format) => (
                 <button
                   key={format}
                   onClick={() => setTargetFormat(format)}
-                  className={`px-4 py-3 rounded-lg font-medium uppercase transition ${
+                  className={`px-4 py-2 rounded-lg font-medium uppercase transition ${
                     targetFormat === format
                       ? 'bg-purple-600 text-white'
                       : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
