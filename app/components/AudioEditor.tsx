@@ -306,6 +306,24 @@ export default function AudioEditor() {
               onClick={handleTimelineClick}
               className="relative h-20 bg-white border-2 border-gray-200 rounded-lg cursor-pointer overflow-hidden"
             >
+              {/* Dark grey overlay - left side (before trim start) */}
+              <div
+                className="absolute top-0 bottom-0 bg-gray-700 opacity-60 pointer-events-none"
+                style={{
+                  left: 0,
+                  width: `${(trimStart / duration) * 100}%`,
+                }}
+              />
+
+              {/* Dark grey overlay - right side (after trim end) */}
+              <div
+                className="absolute top-0 bottom-0 bg-gray-700 opacity-60 pointer-events-none"
+                style={{
+                  left: `${(trimEnd / duration) * 100}%`,
+                  right: 0,
+                }}
+              />
+
               {waveformData.length > 0 && (
                 <div className="absolute inset-0 flex items-center pointer-events-none">
                   {waveformData.map((amplitude, i) => (
@@ -393,9 +411,10 @@ export default function AudioEditor() {
                 />
               )}
 
+              {/* Current time indicator - clamped between trim edges */}
               <div
                 className="absolute top-0 bottom-0 w-1 bg-purple-600 pointer-events-none z-20"
-                style={{ left: `${(currentTime / duration) * 100}%` }}
+                style={{ left: `${(Math.max(trimStart, Math.min(currentTime, trimEnd)) / duration) * 100}%` }}
               />
             </div>
 

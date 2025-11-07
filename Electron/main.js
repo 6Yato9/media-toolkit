@@ -29,7 +29,9 @@ function getBinaryPath(binaryName) {
     const platform = process.platform === 'darwin' ? 'mac' : 
                      process.platform === 'win32' ? 'win' : 'linux';
     const arch = process.arch;
-    const devBinaryPath = path.join(__dirname, '..', 'binaries', `${platform}-${arch}`, binaryName);
+    // Add .exe extension for Windows
+    const binaryFileName = process.platform === 'win32' ? `${binaryName}.exe` : binaryName;
+    const devBinaryPath = path.join(__dirname, '..', 'binaries', `${platform}-${arch}`, binaryFileName);
     
     if (fs.existsSync(devBinaryPath)) {
       console.log(`[BINARY] ✓ Using bundled ${binaryName} in dev: ${devBinaryPath}`);
@@ -77,14 +79,17 @@ function getBinaryPath(binaryName) {
     ];
   } else {
     // For yt-dlp and other binaries
+    // Add .exe extension for Windows
+    const binaryFileName = (binaryName === 'yt-dlp' && process.platform === 'win32') ? `${binaryName}.exe` : binaryName;
+    
     possiblePaths = [
       // Inside Resources (extraResources) with arch
-      path.join(process.resourcesPath, 'binaries', `${platform}-${arch}`, binaryName),
+      path.join(process.resourcesPath, 'binaries', `${platform}-${arch}`, binaryFileName),
       // Inside app.asar.unpacked with arch
-      path.join(process.resourcesPath, 'app.asar.unpacked', 'binaries', `${platform}-${arch}`, binaryName),
+      path.join(process.resourcesPath, 'app.asar.unpacked', 'binaries', `${platform}-${arch}`, binaryFileName),
       // Fallback without arch
-      path.join(process.resourcesPath, 'binaries', platform, binaryName),
-      path.join(process.resourcesPath, 'app.asar.unpacked', 'binaries', platform, binaryName),
+      path.join(process.resourcesPath, 'binaries', platform, binaryFileName),
+      path.join(process.resourcesPath, 'app.asar.unpacked', 'binaries', platform, binaryFileName),
     ];
   }
   

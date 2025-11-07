@@ -33,7 +33,7 @@ export default function Home() {
         <div className="max-w-7xl mx-auto">
           <button
             onClick={() => setCurrentPage('home')}
-            className="mb-6 flex items-center gap-2 text-white hover:text-purple-300 transition"
+            className="mt-8 mb-6 flex items-center gap-2 text-white hover:text-purple-300 transition"
           >
             <ArrowLeft size={20} />
             Back to Home
