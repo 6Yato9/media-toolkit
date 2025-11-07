@@ -442,6 +442,7 @@ ipcMain.handle('convert-file', async (event, { fileBuffer, fileName, targetForma
       return { success: false, canceled: true };
     }
 
+    // Use ffmpeg for all conversions
     const ffmpegArgs = ['-i', tempInputPath, savePath];
 
     await new Promise((resolve, reject) => {

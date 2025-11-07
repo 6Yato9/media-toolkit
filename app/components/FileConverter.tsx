@@ -5,8 +5,8 @@ import { Upload, RefreshCw, Download } from 'lucide-react';
 
 const VIDEO_FORMATS = ['mp4', 'avi', 'mov', 'mkv', 'webm', 'flv', 'wmv', 'mpeg', 'mpg', '3gp'];
 const AUDIO_FORMATS = ['mp3', 'wav', 'aac', 'm4a', 'flac', 'ogg', 'wma', 'opus'];
-const IMAGE_FORMATS = ['jpg', 'png', 'gif', 'webp', 'bmp', 'tiff', 'svg', 'ico', 'pdf'];
-const DOCUMENT_FORMATS = ['pdf'];
+const IMAGE_FORMATS = ['jpg', 'png', 'gif', 'webp', 'bmp', 'tiff', 'svg', 'ico'];
+const DOCUMENT_FORMATS = ['pdf', 'docx', 'txt', 'rtf'];
 
 export default function FileConverter() {
   const [file, setFile] = useState<File | null>(null);
@@ -18,6 +18,7 @@ export default function FileConverter() {
   const handleFileSelect = (selectedFile: File) => {
     setFile(selectedFile);
     setProgress(0);
+    setTargetFormat(''); // Clear previous selection
     
     // Auto-suggest format based on file type
     if (selectedFile.type.startsWith('video/')) {
@@ -26,6 +27,8 @@ export default function FileConverter() {
       setTargetFormat('mp3');
     } else if (selectedFile.type.startsWith('image/')) {
       setTargetFormat('png');
+    } else if (selectedFile.type.includes('document') || selectedFile.type.includes('text') || selectedFile.name.match(/\.(docx|pdf|txt|rtf)$/i)) {
+      setTargetFormat('pdf');
     }
   };
 
@@ -38,14 +41,20 @@ export default function FileConverter() {
   const getAvailableFormats = () => {
     if (!file) return [];
     
+    // Strict format matching - only show relevant conversions
     if (file.type.startsWith('video/')) {
-      return VIDEO_FORMATS;
+      // Videos can be converted to other video formats OR audio formats (extract audio)
+      return [...VIDEO_FORMATS, ...AUDIO_FORMATS];
     } else if (file.type.startsWith('audio/')) {
       return AUDIO_FORMATS;
     } else if (file.type.startsWith('image/')) {
       return IMAGE_FORMATS;
+    } else if (file.type.includes('document') || file.type.includes('text') || file.type.includes('pdf') || file.name.match(/\.(docx|pdf|txt|rtf)$/i)) {
+      return DOCUMENT_FORMATS;
     }
-    return [...VIDEO_FORMATS, ...AUDIO_FORMATS, ...IMAGE_FORMATS];
+    
+    // Fallback: return empty array instead of all formats
+    return [];
   };
 
   const handleConvert = async () => {
@@ -88,6 +97,7 @@ export default function FileConverter() {
     if (file.type.startsWith('video/')) return '🎬';
     if (file.type.startsWith('audio/')) return '🎵';
     if (file.type.startsWith('image/')) return '🖼️';
+    if (file.type.includes('document') || file.type.includes('text') || file.type.includes('pdf') || file.name.match(/\.(docx|pdf|txt|rtf)$/i)) return '📄';
     return '📄';
   };
 
@@ -105,12 +115,12 @@ export default function FileConverter() {
             Drop your file here
           </h3>
           <p className="text-gray-500 mb-4">
-            Supports video, audio, and image files
+            Supports video, audio, image, and document files
           </p>
           <input
             ref={fileInputRef}
             type="file"
-            accept="video/*,audio/*,image/*"
+            accept="video/*,audio/*,image/*,.pdf,.docx,.txt,.rtf"
             onChange={(e) => e.target.files?.[0] && handleFileSelect(e.target.files[0])}
             className="hidden"
           />
@@ -140,21 +150,72 @@ export default function FileConverter() {
             <h3 className="text-lg font-semibold text-gray-800 mb-4">
               Convert to:
             </h3>
-            <div className="flex flex-wrap gap-2">
-              {getAvailableFormats().map((format) => (
-                <button
-                  key={format}
-                  onClick={() => setTargetFormat(format)}
-                  className={`px-4 py-2 rounded-lg font-medium uppercase transition ${
-                    targetFormat === format
-                      ? 'bg-purple-600 text-white'
-                      : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-                  }`}
-                >
-                  {format}
-                </button>
-              ))}
-            </div>
+            {getAvailableFormats().length > 0 ? (
+              <div>
+                {file?.type.startsWith('video/') ? (
+                  <div className="space-y-4">
+                    <div>
+                      <p className="text-sm font-medium text-gray-600 mb-2">Video Formats</p>
+                      <div className="flex flex-wrap gap-2">
+                        {VIDEO_FORMATS.map((format) => (
+                          <button
+                            key={format}
+                            onClick={() => setTargetFormat(format)}
+                            className={`px-4 py-2 rounded-lg font-medium uppercase transition ${
+                              targetFormat === format
+                                ? 'bg-purple-600 text-white'
+                                : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+                            }`}
+                          >
+                            {format}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div>
+                      <p className="text-sm font-medium text-gray-600 mb-2">Extract Audio</p>
+                      <div className="flex flex-wrap gap-2">
+                        {AUDIO_FORMATS.map((format) => (
+                          <button
+                            key={format}
+                            onClick={() => setTargetFormat(format)}
+                            className={`px-4 py-2 rounded-lg font-medium uppercase transition ${
+                              targetFormat === format
+                                ? 'bg-purple-600 text-white'
+                                : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+                            }`}
+                          >
+                            {format}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap gap-2">
+                    {getAvailableFormats().map((format) => (
+                      <button
+                        key={format}
+                        onClick={() => setTargetFormat(format)}
+                        className={`px-4 py-2 rounded-lg font-medium uppercase transition ${
+                          targetFormat === format
+                            ? 'bg-purple-600 text-white'
+                            : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+                        }`}
+                      >
+                        {format}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="bg-red-50 border border-red-200 rounded-lg p-4">
+                <p className="text-sm text-red-800">
+                  This file type is not supported for conversion. Please upload a video, audio, image, or document file.
+                </p>
+              </div>
+            )}
           </div>
 
           {/* Progress */}
@@ -177,11 +238,11 @@ export default function FileConverter() {
           <div className="flex gap-4">
             <button
               onClick={handleConvert}
-              disabled={!targetFormat || loading}
+              disabled={!targetFormat || loading || getAvailableFormats().length === 0}
               className="flex-1 bg-purple-600 hover:bg-purple-700 disabled:bg-gray-400 text-white font-semibold py-4 rounded-lg flex items-center justify-center gap-2 transition shadow-lg"
             >
               <RefreshCw size={20} className={loading ? 'animate-spin' : ''} />
-              {loading ? 'Converting...' : `Convert to ${targetFormat.toUpperCase()}`}
+              {loading ? 'Converting...' : targetFormat ? `Convert to ${targetFormat.toUpperCase()}` : 'Select a format'}
             </button>
             <button
               onClick={() => {
