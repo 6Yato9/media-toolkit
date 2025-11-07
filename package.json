@@ -1,12 +1,20 @@
 {
   "name": "yt-downloader",
-  "version": "0.1.0",
+  "version": "1.0.0",
+  "description": "YouTube Video and Audio Downloader",
+  "author": "Your Name <your.email@example.com>",
+  "main": "Electron/main.js",
   "private": true,
   "scripts": {
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "electron": "cross-env NODE_ENV=development electron .",
+    "electron:dev": "concurrently \"npm run dev\" \"wait-on http://localhost:3000 && npm run electron\"",
+    "electron:build": "next build && electron-builder",
+    "electron:build:mac": "next build && electron-builder --mac",
+    "electron:build:mas": "next build && electron-builder --mac mas"
   },
   "dependencies": {
     "lucide-react": "^0.552.0",
@@ -15,13 +23,62 @@
     "react-dom": "19.2.0"
   },
   "devDependencies": {
+    "@electron/notarize": "^3.1.1",
     "@tailwindcss/postcss": "^4",
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "concurrently": "^9.2.1",
+    "cross-env": "^10.1.0",
+    "electron": "^39.1.1",
+    "electron-builder": "^26.0.12",
     "eslint": "^9",
     "eslint-config-next": "16.0.1",
     "tailwindcss": "^4",
-    "typescript": "^5"
+    "typescript": "^5",
+    "wait-on": "^9.0.1"
+  },
+  "build": {
+    "appId": "com.yourcompany.ytdownloader",
+    "productName": "YouTube Downloader",
+    "copyright": "Copyright © 2025 Your Name",
+    "mac": {
+      "category": "public.app-category.utilities",
+      "target": [
+        {
+          "target": "default",
+          "arch": [
+            "universal"
+          ]
+        },
+        {
+          "target": "mas",
+          "arch": [
+            "universal"
+          ]
+        }
+      ],
+      "icon": "electron-builder-resources/icon.icns",
+      "hardenedRuntime": true,
+      "gatekeeperAssess": false,
+      "entitlements": "electron-builder-resources/entitlements.mac.plist",
+      "entitlementsInherit": "electron-builder-resources/entitlements.mac.plist"
+    },
+    "mas": {
+      "entitlements": "electron-builder-resources/entitlements.mas.plist",
+      "entitlementsInherit": "electron-builder-resources/entitlements.mas.inherit.plist",
+      "hardenedRuntime": false,
+      "provisioningProfile": "electron-builder-resources/embedded.provisionprofile"
+    },
+    "files": [
+      "out/**/*",
+      "Electron/**/*",
+      "package.json"
+    ],
+    "directories": {
+      "buildResources": "electron-builder-resources",
+      "output": "dist"
+    },
+    "afterSign": "scripts/notarize.js"
   }
 }

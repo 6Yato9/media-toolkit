@@ -1,2 +1,6 @@
 ignoredBuiltDependencies:
+  - electron
+  - electron-winstaller
+  - sharp
+  - unrs-resolver
   - youtube-dl-exec

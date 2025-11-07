@@ -21,28 +21,56 @@ export default function Home() {
     setError('');
 
     try {
-      const params = new URLSearchParams({
-        url,
-        type,
-        ...(type === 'video' ? { quality } : { format }),
-      });
+      // Check if running in Electron
+      if (window.electron) {
+        // Use Electron IPC
+        const result = await window.electron.downloadVideo({
+          url,
+          type,
+          quality: type === 'video' ? quality : undefined,
+          format: type === 'audio' ? format : undefined,
+        });
 
-      const response = await fetch(`/api/download?${params}`);
-      
-      if (!response.ok) {
-        const data = await response.json();
-        throw new Error(data.error || 'Download failed');
+        if (!result.success) {
+          throw new Error(result.error || 'Download failed');
+        }
+
+        if (result.filePath && result.fileName) {
+          // Ask user where to save the file
+          const saveResult = await window.electron.saveFile({
+            sourcePath: result.filePath,
+            fileName: result.fileName,
+          });
+
+          if (!saveResult.success && !saveResult.canceled) {
+            throw new Error(saveResult.error || 'Failed to save file');
+          }
+        }
+      } else {
+        // Use web API (fallback for development/browser)
+        const params = new URLSearchParams({
+          url,
+          type,
+          ...(type === 'video' ? { quality } : { format }),
+        });
+
+        const response = await fetch(`/api/download?${params}`);
+        
+        if (!response.ok) {
+          const data = await response.json();
+          throw new Error(data.error || 'Download failed');
+        }
+
+        const blob = await response.blob();
+        const downloadUrl = window.URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = downloadUrl;
+        a.download = `youtube-${type}-${Date.now()}.${type === 'video' ? 'mp4' : format}`;
+        document.body.appendChild(a);
+        a.click();
+        window.URL.revokeObjectURL(downloadUrl);
+        document.body.removeChild(a);
       }
-
-      const blob = await response.blob();
-      const downloadUrl = window.URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = downloadUrl;
-      a.download = `youtube-${type}-${Date.now()}.${type === 'video' ? 'mp4' : format}`;
-      document.body.appendChild(a);
-      a.click();
-      window.URL.revokeObjectURL(downloadUrl);
-      document.body.removeChild(a);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'An error occurred');
     } finally {
@@ -69,7 +97,7 @@ export default function Home() {
               value={url}
               onChange={(e) => setUrl(e.target.value)}
               placeholder="https://www.youtube.com/watch?v=..."
-              className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-transparent outline-none transition"
+              className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-transparent outline-none transition text-black"
             />
           </div>
 
