@@ -83,31 +83,40 @@ function getBinaryPath(binaryName) {
 
   let possiblePaths = [];
 
-  // For ffmpeg, prioritize ffmpeg-static in production
+  // For ffmpeg, prioritize bundled binaries (especially for Windows)
   if (binaryName === "ffmpeg") {
+    const ffmpegFileName =
+      process.platform === "darwin"
+        ? "ffmpeg"
+        : process.platform === "win32"
+        ? "ffmpeg.exe"
+        : "ffmpeg";
+
     possiblePaths = [
-      // ffmpeg-static bundled with correct platform binary
+      // 1. Try platform-specific bundled binaries first (works for cross-platform builds)
       path.join(
         process.resourcesPath,
-        "ffmpeg-static",
-        process.platform === "darwin"
-          ? "ffmpeg"
-          : process.platform === "win32"
-          ? "ffmpeg.exe"
-          : "ffmpeg"
+        "binaries",
+        `${platform}-${arch}`,
+        ffmpegFileName
       ),
+      path.join(
+        process.resourcesPath,
+        "app.asar.unpacked",
+        "binaries",
+        `${platform}-${arch}`,
+        ffmpegFileName
+      ),
+      // 2. ffmpeg-static bundled (may not work for cross-platform builds)
+      path.join(process.resourcesPath, "ffmpeg-static", ffmpegFileName),
       path.join(
         process.resourcesPath,
         "app.asar.unpacked",
         "node_modules",
         "ffmpeg-static",
-        process.platform === "darwin"
-          ? "ffmpeg"
-          : process.platform === "win32"
-          ? "ffmpeg.exe"
-          : "ffmpeg"
+        ffmpegFileName
       ),
-      // Try to require it (if in asar)
+      // 3. Try to require it (if in asar)
       ...(() => {
         try {
           const ffmpegStaticPath = require("ffmpeg-static");
@@ -116,20 +125,6 @@ function getBinaryPath(binaryName) {
           return [];
         }
       })(),
-      // Fallback to custom binaries (in case ffmpeg-static didn't work)
-      path.join(
-        process.resourcesPath,
-        "binaries",
-        `${platform}-${arch}`,
-        binaryName
-      ),
-      path.join(
-        process.resourcesPath,
-        "app.asar.unpacked",
-        "binaries",
-        `${platform}-${arch}`,
-        binaryName
-      ),
     ];
   } else {
     // For yt-dlp and other binaries
