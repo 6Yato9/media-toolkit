@@ -153,3 +153,206 @@ ipcMain.handle('save-file', async (event, { sourcePath, fileName }) => {
     return { success: false, error: error.message };
   }
 });
+
+// Handle video editing
+ipcMain.handle('edit-video', async (event, { filePath, fileName, cuts, trimStart, trimEnd }) => {
+  try {
+    const timestamp = Date.now();
+    const baseName = fileName.replace(/\.[^/.]+$/, '');
+    const outputFileName = `${baseName}_edited_${timestamp}.mp4`;
+    
+    const { dialog } = require('electron');
+    const { filePath: savePath, canceled } = await dialog.showSaveDialog(mainWindow, {
+      defaultPath: outputFileName,
+      filters: [
+        { name: 'Video Files', extensions: ['mp4'] }
+      ]
+    });
+
+    if (canceled || !savePath) {
+      return { success: false, canceled: true };
+    }
+
+    // Build ffmpeg command for trimming
+    let ffmpegArgs = ['-i', filePath];
+    
+    if (cuts.length > 0) {
+      // Complex filter for cuts
+      let filterComplex = '';
+      cuts.sort((a, b) => a - b);
+      
+      for (let i = 0; i < cuts.length + 1; i++) {
+        const startTime = i === 0 ? trimStart : cuts[i - 1];
+        const endTime = i === cuts.length ? trimEnd : cuts[i];
+        
+        filterComplex += `[0:v]trim=start=${startTime}:end=${endTime},setpts=PTS-STARTPTS[v${i}];`;
+        filterComplex += `[0:a]atrim=start=${startTime}:end=${endTime},asetpts=PTS-STARTPTS[a${i}];`;
+      }
+      
+      for (let i = 0; i < cuts.length + 1; i++) {
+        filterComplex += `[v${i}][a${i}]`;
+      }
+      filterComplex += `concat=n=${cuts.length + 1}:v=1:a=1[outv][outa]`;
+      
+      ffmpegArgs.push('-filter_complex', filterComplex, '-map', '[outv]', '-map', '[outa]');
+    } else {
+      // Simple trim
+      ffmpegArgs.push('-ss', trimStart.toString(), '-to', trimEnd.toString());
+    }
+    
+    ffmpegArgs.push('-c:v', 'libx264', '-c:a', 'aac', savePath);
+
+    await new Promise((resolve, reject) => {
+      const ffmpeg = spawn('ffmpeg', ffmpegArgs);
+      
+      let errorOutput = '';
+      
+      ffmpeg.stderr.on('data', (data) => {
+        errorOutput += data.toString();
+      });
+      
+      ffmpeg.on('close', (code) => {
+        if (code !== 0) {
+          reject(new Error(`ffmpeg exited with code ${code}: ${errorOutput}`));
+        } else {
+          resolve();
+        }
+      });
+      
+      ffmpeg.on('error', (err) => {
+        reject(err);
+      });
+    });
+
+    return { success: true, outputPath: savePath };
+  } catch (error) {
+    console.error('Video edit error:', error);
+    return { success: false, error: error.message };
+  }
+});
+
+// Handle audio editing
+ipcMain.handle('edit-audio', async (event, { filePath, fileName, cuts, trimStart, trimEnd }) => {
+  try {
+    const timestamp = Date.now();
+    const baseName = fileName.replace(/\.[^/.]+$/, '');
+    const ext = path.extname(fileName) || '.mp3';
+    const outputFileName = `${baseName}_edited_${timestamp}${ext}`;
+    
+    const { dialog } = require('electron');
+    const { filePath: savePath, canceled } = await dialog.showSaveDialog(mainWindow, {
+      defaultPath: outputFileName,
+      filters: [
+        { name: 'Audio Files', extensions: ['mp3', 'wav', 'm4a', 'aac'] }
+      ]
+    });
+
+    if (canceled || !savePath) {
+      return { success: false, canceled: true };
+    }
+
+    // Build ffmpeg command
+    let ffmpegArgs = ['-i', filePath];
+    
+    if (cuts.length > 0) {
+      let filterComplex = '';
+      cuts.sort((a, b) => a - b);
+      
+      for (let i = 0; i < cuts.length + 1; i++) {
+        const startTime = i === 0 ? trimStart : cuts[i - 1];
+        const endTime = i === cuts.length ? trimEnd : cuts[i];
+        
+        filterComplex += `[0:a]atrim=start=${startTime}:end=${endTime},asetpts=PTS-STARTPTS[a${i}];`;
+      }
+      
+      for (let i = 0; i < cuts.length + 1; i++) {
+        filterComplex += `[a${i}]`;
+      }
+      filterComplex += `concat=n=${cuts.length + 1}:v=0:a=1[outa]`;
+      
+      ffmpegArgs.push('-filter_complex', filterComplex, '-map', '[outa]');
+    } else {
+      ffmpegArgs.push('-ss', trimStart.toString(), '-to', trimEnd.toString());
+    }
+    
+    ffmpegArgs.push(savePath);
+
+    await new Promise((resolve, reject) => {
+      const ffmpeg = spawn('ffmpeg', ffmpegArgs);
+      
+      let errorOutput = '';
+      
+      ffmpeg.stderr.on('data', (data) => {
+        errorOutput += data.toString();
+      });
+      
+      ffmpeg.on('close', (code) => {
+        if (code !== 0) {
+          reject(new Error(`ffmpeg exited with code ${code}: ${errorOutput}`));
+        } else {
+          resolve();
+        }
+      });
+      
+      ffmpeg.on('error', (err) => {
+        reject(err);
+      });
+    });
+
+    return { success: true, outputPath: savePath };
+  } catch (error) {
+    console.error('Audio edit error:', error);
+    return { success: false, error: error.message };
+  }
+});
+
+// Handle file conversion
+ipcMain.handle('convert-file', async (event, { filePath, fileName, targetFormat }) => {
+  try {
+    const timestamp = Date.now();
+    const baseName = fileName.replace(/\.[^/.]+$/, '');
+    const outputFileName = `${baseName}_converted_${timestamp}.${targetFormat}`;
+    
+    const { dialog } = require('electron');
+    const { filePath: savePath, canceled } = await dialog.showSaveDialog(mainWindow, {
+      defaultPath: outputFileName,
+      filters: [
+        { name: 'Output File', extensions: [targetFormat] }
+      ]
+    });
+
+    if (canceled || !savePath) {
+      return { success: false, canceled: true };
+    }
+
+    const ffmpegArgs = ['-i', filePath, savePath];
+
+    await new Promise((resolve, reject) => {
+      const ffmpeg = spawn('ffmpeg', ffmpegArgs);
+      
+      let errorOutput = '';
+      
+      ffmpeg.stderr.on('data', (data) => {
+        errorOutput += data.toString();
+        // Could parse progress here
+      });
+      
+      ffmpeg.on('close', (code) => {
+        if (code !== 0) {
+          reject(new Error(`ffmpeg exited with code ${code}: ${errorOutput}`));
+        } else {
+          resolve();
+        }
+      });
+      
+      ffmpeg.on('error', (err) => {
+        reject(err);
+      });
+    });
+
+    return { success: true, outputPath: savePath };
+  } catch (error) {
+    console.error('Conversion error:', error);
+    return { success: false, error: error.message };
+  }
+});

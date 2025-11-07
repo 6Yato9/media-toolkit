@@ -1,192 +1,122 @@
 'use client';
 
 import { useState } from 'react';
-import { Download, Video, Music } from 'lucide-react';
+import { Download, Video, Music, Scissors, RefreshCw, ArrowLeft } from 'lucide-react';
+import YouTubeDownload from './components/YouTubeDownload';
+import VideoEditor from './components/VideoEditor';
+import AudioEditor from './components/AudioEditor';
+import FileConverter from './components/FileConverter';
+
+type Page = 'home' | 'youtube' | 'video-edit' | 'audio-edit' | 'converter';
 
 export default function Home() {
-  const [url, setUrl] = useState('');
-  const [type, setType] = useState<'video' | 'audio'>('video');
-  const [quality, setQuality] = useState('720p');
-  const [format, setFormat] = useState('mp3');
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
+  const [currentPage, setCurrentPage] = useState<Page>('home');
 
-  const handleDownload = async () => {
-    if (!url) {
-      setError('Please enter a YouTube URL');
-      return;
-    }
-
-    setLoading(true);
-    setError('');
-
-    try {
-      // Check if running in Electron
-      if (window.electron) {
-        // Use Electron IPC
-        const result = await window.electron.downloadVideo({
-          url,
-          type,
-          quality: type === 'video' ? quality : undefined,
-          format: type === 'audio' ? format : undefined,
-        });
-
-        if (!result.success) {
-          throw new Error(result.error || 'Download failed');
-        }
-
-        if (result.filePath && result.fileName) {
-          // Ask user where to save the file
-          const saveResult = await window.electron.saveFile({
-            sourcePath: result.filePath,
-            fileName: result.fileName,
-          });
-
-          if (!saveResult.success && !saveResult.canceled) {
-            throw new Error(saveResult.error || 'Failed to save file');
-          }
-        }
-      } else {
-        // Use web API (fallback for development/browser)
-        const params = new URLSearchParams({
-          url,
-          type,
-          ...(type === 'video' ? { quality } : { format }),
-        });
-
-        const response = await fetch(`/api/download?${params}`);
-        
-        if (!response.ok) {
-          const data = await response.json();
-          throw new Error(data.error || 'Download failed');
-        }
-
-        const blob = await response.blob();
-        const downloadUrl = window.URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = downloadUrl;
-        a.download = `youtube-${type}-${Date.now()}.${type === 'video' ? 'mp4' : format}`;
-        document.body.appendChild(a);
-        a.click();
-        window.URL.revokeObjectURL(downloadUrl);
-        document.body.removeChild(a);
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'An error occurred');
-    } finally {
-      setLoading(false);
+  const renderPage = () => {
+    switch (currentPage) {
+      case 'youtube':
+        return <YouTubeDownload />;
+      case 'video-edit':
+        return <VideoEditor />;
+      case 'audio-edit':
+        return <AudioEditor />;
+      case 'converter':
+        return <FileConverter />;
+      default:
+        return null;
     }
   };
 
+  if (currentPage !== 'home') {
+    return (
+      <div className="min-h-screen bg-gradient-to-br from-slate-900 via-purple-900 to-slate-900 p-4">
+        <div className="max-w-7xl mx-auto">
+          <button
+            onClick={() => setCurrentPage('home')}
+            className="mb-6 flex items-center gap-2 text-white hover:text-purple-300 transition"
+          >
+            <ArrowLeft size={20} />
+            Back to Home
+          </button>
+          <div className="bg-white rounded-2xl shadow-2xl p-8">
+            {renderPage()}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-900 via-purple-900 to-slate-900 flex items-center justify-center p-4">
-      <div className="max-w-2xl w-full bg-white rounded-2xl shadow-2xl p-8">
-        <div className="text-center mb-8">
-          <h1 className="text-4xl font-bold text-gray-800 mb-2">YouTube Downloader</h1>
-          <p className="text-gray-600">Download videos or audio from YouTube</p>
+      <div className="max-w-5xl w-full">
+        <div className="text-center mb-12">
+          <h1 className="text-5xl font-bold text-white mb-4">Media Toolkit</h1>
+          <p className="text-purple-200 text-lg">All-in-one media editing and conversion tool</p>
         </div>
 
-        <div className="space-y-6">
-          {/* URL Input */}
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">
-              YouTube URL
-            </label>
-            <input
-              type="text"
-              value={url}
-              onChange={(e) => setUrl(e.target.value)}
-              placeholder="https://www.youtube.com/watch?v=..."
-              className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-transparent outline-none transition text-black"
-            />
-          </div>
-
-          {/* Type Selection */}
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-3">
-              Download Type
-            </label>
-            <div className="flex gap-4">
-              <button
-                onClick={() => setType('video')}
-                className={`flex-1 flex items-center justify-center gap-2 px-4 py-3 rounded-lg font-medium transition ${
-                  type === 'video'
-                    ? 'bg-purple-600 text-white shadow-lg'
-                    : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-                }`}
-              >
-                <Video size={20} />
-                Video
-              </button>
-              <button
-                onClick={() => setType('audio')}
-                className={`flex-1 flex items-center justify-center gap-2 px-4 py-3 rounded-lg font-medium transition ${
-                  type === 'audio'
-                    ? 'bg-purple-600 text-white shadow-lg'
-                    : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-                }`}
-              >
-                <Music size={20} />
-                Audio
-              </button>
-            </div>
-          </div>
-
-          {/* Quality/Format Selection */}
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-3">
-              {type === 'video' ? 'Video Quality' : 'Audio Format'}
-            </label>
-            {type === 'video' ? (
-              <div className="grid grid-cols-4 gap-2">
-                {['1080p', '720p', '480p', '360p'].map((q) => (
-                  <button
-                    key={q}
-                    onClick={() => setQuality(q)}
-                    className={`px-4 py-2 rounded-lg font-medium transition ${
-                      quality === q
-                        ? 'bg-purple-600 text-white'
-                        : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-                    }`}
-                  >
-                    {q}
-                  </button>
-                ))}
-              </div>
-            ) : (
-              <div className="grid grid-cols-2 gap-4">
-                {['mp3', 'mp4'].map((f) => (
-                  <button
-                    key={f}
-                    onClick={() => setFormat(f)}
-                    className={`px-4 py-3 rounded-lg font-medium uppercase transition ${
-                      format === f
-                        ? 'bg-purple-600 text-white'
-                        : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-                    }`}
-                  >
-                    {f}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* Error Message */}
-          {error && (
-            <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg">
-              {error}
-            </div>
-          )}
-
-          {/* Download Button */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          {/* YouTube Download */}
           <button
-            onClick={handleDownload}
-            disabled={loading}
-            className="w-full bg-purple-600 hover:bg-purple-700 disabled:bg-gray-400 text-white font-semibold py-4 rounded-lg flex items-center justify-center gap-2 transition shadow-lg hover:shadow-xl disabled:cursor-not-allowed"
+            onClick={() => setCurrentPage('youtube')}
+            className="group bg-white rounded-2xl p-8 shadow-2xl hover:shadow-purple-500/50 transition-all duration-300 hover:-translate-y-2"
           >
-            <Download size={20} />
-            {loading ? 'Downloading...' : 'Download'}
+            <div className="flex flex-col items-center text-center">
+              <div className="w-20 h-20 bg-gradient-to-br from-red-500 to-pink-500 rounded-full flex items-center justify-center mb-4 group-hover:scale-110 transition">
+                <Download size={40} className="text-white" />
+              </div>
+              <h2 className="text-2xl font-bold text-gray-800 mb-2">YouTube Download</h2>
+              <p className="text-gray-600">
+                Download videos and audio from YouTube in multiple formats and quality
+              </p>
+            </div>
+          </button>
+
+          {/* Video Editor */}
+          <button
+            onClick={() => setCurrentPage('video-edit')}
+            className="group bg-white rounded-2xl p-8 shadow-2xl hover:shadow-blue-500/50 transition-all duration-300 hover:-translate-y-2"
+          >
+            <div className="flex flex-col items-center text-center">
+              <div className="w-20 h-20 bg-gradient-to-br from-blue-500 to-cyan-500 rounded-full flex items-center justify-center mb-4 group-hover:scale-110 transition">
+                <Video size={40} className="text-white" />
+              </div>
+              <h2 className="text-2xl font-bold text-gray-800 mb-2">Video Editor</h2>
+              <p className="text-gray-600">
+                Cut, trim, and edit your videos with an intuitive timeline interface
+              </p>
+            </div>
+          </button>
+
+          {/* Audio Editor */}
+          <button
+            onClick={() => setCurrentPage('audio-edit')}
+            className="group bg-white rounded-2xl p-8 shadow-2xl hover:shadow-green-500/50 transition-all duration-300 hover:-translate-y-2"
+          >
+            <div className="flex flex-col items-center text-center">
+              <div className="w-20 h-20 bg-gradient-to-br from-green-500 to-emerald-500 rounded-full flex items-center justify-center mb-4 group-hover:scale-110 transition">
+                <Music size={40} className="text-white" />
+              </div>
+              <h2 className="text-2xl font-bold text-gray-800 mb-2">Audio Editor</h2>
+              <p className="text-gray-600">
+                Edit audio files with precision cutting and trimming tools
+              </p>
+            </div>
+          </button>
+
+          {/* File Converter */}
+          <button
+            onClick={() => setCurrentPage('converter')}
+            className="group bg-white rounded-2xl p-8 shadow-2xl hover:shadow-orange-500/50 transition-all duration-300 hover:-translate-y-2"
+          >
+            <div className="flex flex-col items-center text-center">
+              <div className="w-20 h-20 bg-gradient-to-br from-orange-500 to-amber-500 rounded-full flex items-center justify-center mb-4 group-hover:scale-110 transition">
+                <RefreshCw size={40} className="text-white" />
+              </div>
+              <h2 className="text-2xl font-bold text-gray-800 mb-2">File Converter</h2>
+              <p className="text-gray-600">
+                Convert between different video and audio formats easily
+              </p>
+            </div>
           </button>
         </div>
       </div>

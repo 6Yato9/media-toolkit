@@ -19,6 +19,38 @@ export interface ElectronAPI {
     canceled?: boolean;
     error?: string;
   }>;
+  editVideo: (params: {
+    filePath: string;
+    fileName: string;
+    cuts: number[];
+    trimStart: number;
+    trimEnd: number;
+  }) => Promise<{
+    success: boolean;
+    outputPath?: string;
+    error?: string;
+  }>;
+  editAudio: (params: {
+    filePath: string;
+    fileName: string;
+    cuts: number[];
+    trimStart: number;
+    trimEnd: number;
+  }) => Promise<{
+    success: boolean;
+    outputPath?: string;
+    error?: string;
+  }>;
+  convertFile: (params: {
+    filePath: string;
+    fileName: string;
+    targetFormat: string;
+    onProgress?: (percent: number) => void;
+  }) => Promise<{
+    success: boolean;
+    outputPath?: string;
+    error?: string;
+  }>;
   onDownloadProgress: (callback: (data: string) => void) => void;
   removeDownloadProgressListener: () => void;
 }

@@ -13,8 +13,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "YouTube Downloader",
-  description: "Download YouTube videos and audio in various formats and qualities",
+  title: "Media Toolkit",
+  description: "All-in-one media editing and conversion tool - Download, edit, and convert videos and audio",
 };
 
 export default function RootLayout({
