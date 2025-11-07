@@ -20,7 +20,7 @@ export interface ElectronAPI {
     error?: string;
   }>;
   editVideo: (params: {
-    filePath: string;
+    fileBuffer: number[];
     fileName: string;
     cuts: number[];
     trimStart: number;
@@ -31,7 +31,7 @@ export interface ElectronAPI {
     error?: string;
   }>;
   editAudio: (params: {
-    filePath: string;
+    fileBuffer: number[];
     fileName: string;
     cuts: number[];
     trimStart: number;
@@ -42,7 +42,7 @@ export interface ElectronAPI {
     error?: string;
   }>;
   convertFile: (params: {
-    filePath: string;
+    fileBuffer: number[];
     fileName: string;
     targetFormat: string;
     onProgress?: (percent: number) => void;

@@ -153,11 +153,15 @@ export default function VideoEditor() {
     setLoading(true);
     try {
       if (window.electron) {
+        // Read the file as ArrayBuffer
+        const arrayBuffer = await videoFile.arrayBuffer();
+        const buffer = Array.from(new Uint8Array(arrayBuffer));
+        
         // Convert cut ranges to cut times
         const cutTimes = cutRanges.flatMap(range => [range.startTime, range.endTime]).sort((a, b) => a - b);
         
         const result = await window.electron.editVideo({
-          filePath: videoUrl,
+          fileBuffer: buffer,
           fileName: videoFile.name,
           cuts: cutTimes,
           trimStart,

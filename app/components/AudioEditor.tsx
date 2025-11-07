@@ -145,9 +145,13 @@ export default function AudioEditor() {
     setLoading(true);
     try {
       if (window.electron) {
+        // Read the file as ArrayBuffer
+        const arrayBuffer = await audioFile.arrayBuffer();
+        const buffer = Array.from(new Uint8Array(arrayBuffer));
+        
         const cutTimes = cutRanges.flatMap(range => [range.startTime, range.endTime]).sort((a, b) => a - b);
         const result = await window.electron.editAudio({
-          filePath: audioUrl,
+          fileBuffer: buffer,
           fileName: audioFile.name,
           cuts: cutTimes,
           trimStart,

@@ -56,8 +56,12 @@ export default function FileConverter() {
 
     try {
       if (window.electron) {
+        // Read the file as ArrayBuffer
+        const arrayBuffer = await file.arrayBuffer();
+        const buffer = Array.from(new Uint8Array(arrayBuffer));
+        
         const result = await window.electron.convertFile({
-          filePath: URL.createObjectURL(file),
+          fileBuffer: buffer,
           fileName: file.name,
           targetFormat,
           onProgress: (percent: number) => setProgress(percent),

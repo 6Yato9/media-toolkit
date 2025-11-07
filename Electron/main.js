@@ -155,9 +155,16 @@ ipcMain.handle('save-file', async (event, { sourcePath, fileName }) => {
 });
 
 // Handle video editing
-ipcMain.handle('edit-video', async (event, { filePath, fileName, cuts, trimStart, trimEnd }) => {
+ipcMain.handle('edit-video', async (event, { fileBuffer, fileName, cuts, trimStart, trimEnd }) => {
   try {
+    // Write the buffer to a temporary file
+    const tmpDir = os.tmpdir();
     const timestamp = Date.now();
+    const tempInputPath = path.join(tmpDir, `input_${timestamp}_${fileName}`);
+    
+    // Convert array back to Buffer and write to file
+    fs.writeFileSync(tempInputPath, Buffer.from(fileBuffer));
+    
     const baseName = fileName.replace(/\.[^/.]+$/, '');
     const outputFileName = `${baseName}_edited_${timestamp}.mp4`;
     
@@ -170,33 +177,68 @@ ipcMain.handle('edit-video', async (event, { filePath, fileName, cuts, trimStart
     });
 
     if (canceled || !savePath) {
+      // Clean up temp file
+      fs.unlinkSync(tempInputPath);
       return { success: false, canceled: true };
     }
 
-    // Build ffmpeg command for trimming
-    let ffmpegArgs = ['-i', filePath];
+    // Build ffmpeg command for trimming and cutting
+    let ffmpegArgs = ['-i', tempInputPath];
     
     if (cuts.length > 0) {
-      // Complex filter for cuts
-      let filterComplex = '';
+      // cuts array contains pairs: [cutStart1, cutEnd1, cutStart2, cutEnd2, ...]
+      // We need to keep segments BETWEEN trim points and OUTSIDE cut ranges
       cuts.sort((a, b) => a - b);
       
-      for (let i = 0; i < cuts.length + 1; i++) {
-        const startTime = i === 0 ? trimStart : cuts[i - 1];
-        const endTime = i === cuts.length ? trimEnd : cuts[i];
+      // Build segments to keep (everything except the cut ranges)
+      let segments = [];
+      let currentStart = trimStart;
+      
+      // Process cuts in pairs (start, end)
+      for (let i = 0; i < cuts.length; i += 2) {
+        const cutStart = cuts[i];
+        const cutEnd = cuts[i + 1] || cutStart;
         
-        filterComplex += `[0:v]trim=start=${startTime}:end=${endTime},setpts=PTS-STARTPTS[v${i}];`;
-        filterComplex += `[0:a]atrim=start=${startTime}:end=${endTime},asetpts=PTS-STARTPTS[a${i}];`;
+        // Keep segment before this cut
+        if (currentStart < cutStart) {
+          segments.push({ start: currentStart, end: cutStart });
+        }
+        
+        // Skip the cut section and continue after it
+        currentStart = cutEnd;
       }
       
-      for (let i = 0; i < cuts.length + 1; i++) {
-        filterComplex += `[v${i}][a${i}]`;
+      // Add final segment after last cut to trim end
+      if (currentStart < trimEnd) {
+        segments.push({ start: currentStart, end: trimEnd });
       }
-      filterComplex += `concat=n=${cuts.length + 1}:v=1:a=1[outv][outa]`;
       
-      ffmpegArgs.push('-filter_complex', filterComplex, '-map', '[outv]', '-map', '[outa]');
+      if (segments.length === 0) {
+        throw new Error('No segments to keep - entire video is cut out');
+      }
+      
+      if (segments.length === 1) {
+        // Simple case: just one segment, use simple trim
+        ffmpegArgs.push('-ss', segments[0].start.toString(), '-to', segments[0].end.toString());
+      } else {
+        // Multiple segments: need complex filter
+        let filterComplex = '';
+        
+        for (let i = 0; i < segments.length; i++) {
+          const seg = segments[i];
+          filterComplex += `[0:v]trim=start=${seg.start}:end=${seg.end},setpts=PTS-STARTPTS[v${i}];`;
+          filterComplex += `[0:a]atrim=start=${seg.start}:end=${seg.end},asetpts=PTS-STARTPTS[a${i}];`;
+        }
+        
+        for (let i = 0; i < segments.length; i++) {
+          filterComplex += `[v${i}][a${i}]`;
+        }
+        filterComplex += `concat=n=${segments.length}:v=1:a=1[outv][outa]`;
+        
+        ffmpegArgs.push('-filter_complex', filterComplex, '-map', '[outv]', '-map', '[outa]');
+      }
     } else {
-      // Simple trim
+      // No cuts, simple trim (only if trim is actually needed)
       ffmpegArgs.push('-ss', trimStart.toString(), '-to', trimEnd.toString());
     }
     
@@ -224,17 +266,35 @@ ipcMain.handle('edit-video', async (event, { filePath, fileName, cuts, trimStart
       });
     });
 
+    // Clean up temp file
+    fs.unlinkSync(tempInputPath);
+
     return { success: true, outputPath: savePath };
   } catch (error) {
     console.error('Video edit error:', error);
+    // Clean up temp file on error
+    try {
+      if (fs.existsSync(tempInputPath)) {
+        fs.unlinkSync(tempInputPath);
+      }
+    } catch (cleanupError) {
+      console.error('Cleanup error:', cleanupError);
+    }
     return { success: false, error: error.message };
   }
 });
 
 // Handle audio editing
-ipcMain.handle('edit-audio', async (event, { filePath, fileName, cuts, trimStart, trimEnd }) => {
+ipcMain.handle('edit-audio', async (event, { fileBuffer, fileName, cuts, trimStart, trimEnd }) => {
   try {
+    // Write the buffer to a temporary file
+    const tmpDir = os.tmpdir();
     const timestamp = Date.now();
+    const tempInputPath = path.join(tmpDir, `input_${timestamp}_${fileName}`);
+    
+    // Convert array back to Buffer and write to file
+    fs.writeFileSync(tempInputPath, Buffer.from(fileBuffer));
+    
     const baseName = fileName.replace(/\.[^/.]+$/, '');
     const ext = path.extname(fileName) || '.mp3';
     const outputFileName = `${baseName}_edited_${timestamp}${ext}`;
@@ -248,30 +308,67 @@ ipcMain.handle('edit-audio', async (event, { filePath, fileName, cuts, trimStart
     });
 
     if (canceled || !savePath) {
+      // Clean up temp file
+      fs.unlinkSync(tempInputPath);
       return { success: false, canceled: true };
     }
 
     // Build ffmpeg command
-    let ffmpegArgs = ['-i', filePath];
+    let ffmpegArgs = ['-i', tempInputPath];
     
     if (cuts.length > 0) {
-      let filterComplex = '';
+      // cuts array contains pairs: [cutStart1, cutEnd1, cutStart2, cutEnd2, ...]
+      // We need to keep segments BETWEEN trim points and OUTSIDE cut ranges
       cuts.sort((a, b) => a - b);
       
-      for (let i = 0; i < cuts.length + 1; i++) {
-        const startTime = i === 0 ? trimStart : cuts[i - 1];
-        const endTime = i === cuts.length ? trimEnd : cuts[i];
+      // Build segments to keep (everything except the cut ranges)
+      let segments = [];
+      let currentStart = trimStart;
+      
+      // Process cuts in pairs (start, end)
+      for (let i = 0; i < cuts.length; i += 2) {
+        const cutStart = cuts[i];
+        const cutEnd = cuts[i + 1] || cutStart;
         
-        filterComplex += `[0:a]atrim=start=${startTime}:end=${endTime},asetpts=PTS-STARTPTS[a${i}];`;
+        // Keep segment before this cut
+        if (currentStart < cutStart) {
+          segments.push({ start: currentStart, end: cutStart });
+        }
+        
+        // Skip the cut section and continue after it
+        currentStart = cutEnd;
       }
       
-      for (let i = 0; i < cuts.length + 1; i++) {
-        filterComplex += `[a${i}]`;
+      // Add final segment after last cut to trim end
+      if (currentStart < trimEnd) {
+        segments.push({ start: currentStart, end: trimEnd });
       }
-      filterComplex += `concat=n=${cuts.length + 1}:v=0:a=1[outa]`;
       
-      ffmpegArgs.push('-filter_complex', filterComplex, '-map', '[outa]');
+      if (segments.length === 0) {
+        throw new Error('No segments to keep - entire audio is cut out');
+      }
+      
+      if (segments.length === 1) {
+        // Simple case: just one segment, use simple trim
+        ffmpegArgs.push('-ss', segments[0].start.toString(), '-to', segments[0].end.toString());
+      } else {
+        // Multiple segments: need complex filter
+        let filterComplex = '';
+        
+        for (let i = 0; i < segments.length; i++) {
+          const seg = segments[i];
+          filterComplex += `[0:a]atrim=start=${seg.start}:end=${seg.end},asetpts=PTS-STARTPTS[a${i}];`;
+        }
+        
+        for (let i = 0; i < segments.length; i++) {
+          filterComplex += `[a${i}]`;
+        }
+        filterComplex += `concat=n=${segments.length}:v=0:a=1[outa]`;
+        
+        ffmpegArgs.push('-filter_complex', filterComplex, '-map', '[outa]');
+      }
     } else {
+      // No cuts, simple trim (only if trim is actually needed)
       ffmpegArgs.push('-ss', trimStart.toString(), '-to', trimEnd.toString());
     }
     
@@ -299,17 +396,35 @@ ipcMain.handle('edit-audio', async (event, { filePath, fileName, cuts, trimStart
       });
     });
 
+    // Clean up temp file
+    fs.unlinkSync(tempInputPath);
+
     return { success: true, outputPath: savePath };
   } catch (error) {
     console.error('Audio edit error:', error);
+    // Clean up temp file on error
+    try {
+      if (fs.existsSync(tempInputPath)) {
+        fs.unlinkSync(tempInputPath);
+      }
+    } catch (cleanupError) {
+      console.error('Cleanup error:', cleanupError);
+    }
     return { success: false, error: error.message };
   }
 });
 
 // Handle file conversion
-ipcMain.handle('convert-file', async (event, { filePath, fileName, targetFormat }) => {
+ipcMain.handle('convert-file', async (event, { fileBuffer, fileName, targetFormat }) => {
   try {
+    // Write the buffer to a temporary file
+    const tmpDir = os.tmpdir();
     const timestamp = Date.now();
+    const tempInputPath = path.join(tmpDir, `input_${timestamp}_${fileName}`);
+    
+    // Convert array back to Buffer and write to file
+    fs.writeFileSync(tempInputPath, Buffer.from(fileBuffer));
+    
     const baseName = fileName.replace(/\.[^/.]+$/, '');
     const outputFileName = `${baseName}_converted_${timestamp}.${targetFormat}`;
     
@@ -322,10 +437,12 @@ ipcMain.handle('convert-file', async (event, { filePath, fileName, targetFormat 
     });
 
     if (canceled || !savePath) {
+      // Clean up temp file
+      fs.unlinkSync(tempInputPath);
       return { success: false, canceled: true };
     }
 
-    const ffmpegArgs = ['-i', filePath, savePath];
+    const ffmpegArgs = ['-i', tempInputPath, savePath];
 
     await new Promise((resolve, reject) => {
       const ffmpeg = spawn('ffmpeg', ffmpegArgs);
@@ -350,9 +467,20 @@ ipcMain.handle('convert-file', async (event, { filePath, fileName, targetFormat 
       });
     });
 
+    // Clean up temp file
+    fs.unlinkSync(tempInputPath);
+
     return { success: true, outputPath: savePath };
   } catch (error) {
     console.error('Conversion error:', error);
+    // Clean up temp file on error
+    try {
+      if (fs.existsSync(tempInputPath)) {
+        fs.unlinkSync(tempInputPath);
+      }
+    } catch (cleanupError) {
+      console.error('Cleanup error:', cleanupError);
+    }
     return { success: false, error: error.message };
   }
 });
