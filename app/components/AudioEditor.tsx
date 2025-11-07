@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { Upload, Scissors, Save, Trash2 } from 'lucide-react';
 
 interface CutRange {
@@ -20,7 +20,7 @@ export default function AudioEditor() {
   const [trimEnd, setTrimEnd] = useState(0);
   const [loading, setLoading] = useState(false);
   const [draggingEdge, setDraggingEdge] = useState<'start' | 'end' | null>(null);
-  const [draggingCutId, setDraggingCutId] = useState<string | null>(null);
+  const [draggingCut, setDraggingCut] = useState<{ id: string; edge: 'start' | 'end' } | null>(null);
   const audioRef = useRef<HTMLAudioElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const timelineRef = useRef<HTMLDivElement>(null);
@@ -79,7 +79,7 @@ export default function AudioEditor() {
   };
 
   const handleTimelineClick = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (draggingEdge || draggingCutId) return;
+    if (draggingEdge || draggingCut) return;
     const rect = e.currentTarget.getBoundingClientRect();
     const x = e.clientX - rect.left;
     const percentage = x / rect.width;
@@ -100,15 +100,20 @@ export default function AudioEditor() {
       setTrimStart(Math.min(time, trimEnd - 0.1));
     } else if (draggingEdge === 'end') {
       setTrimEnd(Math.max(time, trimStart + 0.1));
-    } else if (draggingCutId) {
+    } else if (draggingCut) {
       setCutRanges(cutRanges.map(range => {
-        if (range.id === draggingCutId) {
-          const duration = range.endTime - range.startTime;
-          return {
-            ...range,
-            startTime: Math.max(trimStart, Math.min(time, trimEnd - duration)),
-            endTime: Math.max(trimStart + duration, Math.min(time + duration, trimEnd)),
-          };
+        if (range.id === draggingCut.id) {
+          if (draggingCut.edge === 'start') {
+            return {
+              ...range,
+              startTime: Math.max(trimStart, Math.min(time, range.endTime - 0.1)),
+            };
+          } else {
+            return {
+              ...range,
+              endTime: Math.max(range.startTime + 0.1, Math.min(time, trimEnd)),
+            };
+          }
         }
         return range;
       }));
@@ -117,8 +122,17 @@ export default function AudioEditor() {
 
   const handleMouseUp = () => {
     setDraggingEdge(null);
-    setDraggingCutId(null);
+    setDraggingCut(null);
   };
+  
+  useEffect(() => {
+    window.addEventListener('mousemove', handleMouseMove);
+    window.addEventListener('mouseup', handleMouseUp);
+    return () => {
+      window.removeEventListener('mousemove', handleMouseMove);
+      window.removeEventListener('mouseup', handleMouseUp);
+    };
+  });
 
   const formatTime = (seconds: number) => {
     const mins = Math.floor(seconds / 60);
@@ -152,11 +166,6 @@ export default function AudioEditor() {
       setLoading(false);
     }
   };
-
-  if (typeof window !== 'undefined') {
-    window.addEventListener('mousemove', handleMouseMove as any);
-    window.addEventListener('mouseup', handleMouseUp);
-  }
 
   return (
     <div className="max-w-4xl w-full mx-auto">
@@ -238,18 +247,31 @@ export default function AudioEditor() {
               />
 
               {cutRanges.map((range) => (
-                <div
-                  key={range.id}
-                  className="absolute top-0 bottom-0 bg-red-500 opacity-40 cursor-move"
-                  style={{
-                    left: `${(range.startTime / duration) * 100}%`,
-                    width: `${((range.endTime - range.startTime) / duration) * 100}%`,
-                  }}
-                  onMouseDown={(e) => {
-                    e.stopPropagation();
-                    setDraggingCutId(range.id);
-                  }}
-                />
+                <div key={range.id}>
+                  <div
+                    className="absolute top-0 bottom-0 bg-red-500 opacity-40 pointer-events-none"
+                    style={{
+                      left: `${(range.startTime / duration) * 100}%`,
+                      width: `${((range.endTime - range.startTime) / duration) * 100}%`,
+                    }}
+                  />
+                  <div
+                    className="absolute top-0 bottom-0 w-3 bg-red-600 hover:bg-red-700 cursor-ew-resize z-10 rounded-l"
+                    style={{ left: `${(range.startTime / duration) * 100}%` }}
+                    onMouseDown={(e) => {
+                      e.stopPropagation();
+                      setDraggingCut({ id: range.id, edge: 'start' });
+                    }}
+                  />
+                  <div
+                    className="absolute top-0 bottom-0 w-3 bg-red-600 hover:bg-red-700 cursor-ew-resize z-10 rounded-r"
+                    style={{ left: `calc(${(range.endTime / duration) * 100}% - 12px)` }}
+                    onMouseDown={(e) => {
+                      e.stopPropagation();
+                      setDraggingCut({ id: range.id, edge: 'end' });
+                    }}
+                  />
+                </div>
               ))}
 
               {cutStartTime !== null && (
@@ -269,7 +291,7 @@ export default function AudioEditor() {
             </div>
 
             <div className="mt-2 text-xs text-gray-500">
-              <p>💡 Drag the purple edges to trim • Drag red sections to move cuts</p>
+              <p>💡 Drag the purple edges to trim • Drag the red edges to adjust cuts</p>
             </div>
           </div>
 
